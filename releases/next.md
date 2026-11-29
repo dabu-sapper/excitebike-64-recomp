@@ -1,0 +1,1 @@
+- The brick and concrete walls beside the track no longer flicker in a fine crawling hatch at high resolutions: where the game lays a second layer over a wall, it is now drawn over the first everywhere, on Windows, Linux and the web page (#60)
