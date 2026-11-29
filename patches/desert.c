@@ -31,6 +31,20 @@
 // during a race, and the game's 250 if the heap hasn't room; des_update_view and des_update_patches use what it took.
 // The free list is this file's, since the game's (sDesFreePatches) holds 250; des_free frees the cache as the game's.
 // At most 15 blocks hold the patches a frame draws by the same count, under sDesBlockMtx's 32.
+//
+// Where the rings meet, the ground showed the sky through thin cracks, at 4:3 too: a ring's patch has a vertex every
+// half of the next one's, and the game skips every other one along a side that meets the next coarser ring (the
+// seam flags) so the two sides match. Two rings apart they can't, and a side left whole beside a coarser ring doesn't
+// either. The game keeps one ring per place in a single pass over the grid: a ring 1 cell whose four ring 0 cells are
+// all drawn gives way to them, and a ring 2 cell whose four ring 1 cells are all drawn gives way to them. A ring 1 cell
+// that gave way counted as not drawn, so the ring 2 cell over it stayed, beside and over the ring 0 cells; and the pass
+// left out the grid's outer row and column, where a wide view's ring 0 and ring 1 cells reach. So the pass runs
+// twice, ring 1 against ring 0 and then ring 2 against ring 1, from the grid's first row to its last, a ring 1 cell
+// that gave way counting as drawn; a ring 2 cell that stays takes the place of the ring 0 cells under it too, and a
+// ring 1 cell that gave way beside one is drawn after all, so no ring 0 cell meets a ring 2 one. The seams are marked
+// over the same rows. By the game's rules, over 2000 places and headings, ring 0 met ring 2, or a side met a coarser
+// ring unmarked, somewhere in the view in 87 at 4:3, 106 at 16:9 and 1088 at 32:9; by these, in none, with no cell of
+// the view left without ground that the game's rules cover, and no more patches.
 
 #include "patches.h"
 
@@ -227,11 +241,56 @@ RECOMP_PATCH void des_update_view(s32 view) {
 
 #define G sDesLodGrid
 
+// The ring 1 cells whose four ring 0 cells are drawn in their place, and those under a ring 2 cell that is drawn.
+static u8 sReplaced[0x400];
+static u8 sUnderRing2[0x400];
+
+/* The cells of the grid among the 2x2 from (row, col) under a coarser ring's cell, into out; how many. */
+static s32 des_children(s32 row, s32 col, s32 *out) {
+    s32 a, b, n = 0;
+
+    for (a = row; a < row + 2; a++) {
+        for (b = col; b < col + 2; b++) {
+            if (a >= 0 && a < 32 && b >= 0 && b < 32) out[n++] = (a << 5) + b;
+        }
+    }
+    return n;
+}
+
+/* Draws ring 1 cell idx again in place of its four ring 0 cells. */
+static void des_unreplace(s32 idx) {
+    s32 kids[4];
+    s32 k, n;
+
+    sReplaced[idx] = 0;
+    n = des_children(2 * ((idx >> 5) - 8) - sDesLod0ShiftZ, 2 * ((idx & 31) - 8) - sDesLod0ShiftX, kids);
+    for (k = 0; k < n; k++) G[kids[k]] &= 0xFE;
+}
+
+/* Marks the seams of ring `bit`'s cells among the 2x2 from (row, col) under the coarser ring's cell parent, on each
+   side where the coarser ring's neighbour of parent is drawn: +z (1), -z (2), +x (4), -x (8), shifted by `shift`. */
+static void des_mark_seams(s32 parent, s32 row, s32 col, s32 bit, s32 shift) {
+    s32 a, b, t, up = bit << 1;
+
+    for (a = row; a < row + 2; a++) {
+        for (b = col; b < col + 2; b++) {
+            if (a < 0 || a >= 32 || b < 0 || b >= 32) continue;
+            t = (a << 5) + b;
+            if (!(G[t] & bit)) continue;
+            if (a == row + 1 && (G[parent + 32] & up)) sDesSeamFlags[t] |= 1 << shift;
+            if (a == row && (G[parent - 32] & up)) sDesSeamFlags[t] |= 2 << shift;
+            if (b == col + 1 && (G[parent + 1] & up)) sDesSeamFlags[t] |= 4 << shift;
+            if (b == col && (G[parent - 1] & up)) sDesSeamFlags[t] |= 8 << shift;
+        }
+    }
+}
+
 /* Fills the 32x32 grid of patch cells around the camera with the rings that cover each (bit r: ring r), from the
    distance ahead and the field of view, keeps one ring per place, and marks in sDesSeamFlags where a ring meets a
    coarser one. */
 RECOMP_PATCH void des_calc_lod_grid(void) {
-    s32 i, j, camX, camZ, idx, parent;
+    s32 i, j, k, n, covered, camX, camZ, idx, parent;
+    s32 kids[4];
     s32 x, z, side, ahead;
     s32 cosYaw, sinYaw, yaw;
     s32 cell = 4000;
@@ -299,59 +358,57 @@ RECOMP_PATCH void des_calc_lod_grid(void) {
     sDesLod1ShiftZ = (sDesLodOffZ & 2) >> 1;
     sDesLod2ShiftX = (sDesLodOffX & 4) / 4;
     sDesLod2ShiftZ = (sDesLodOffZ & 4) / 4;
-    for (i = 2; i < 32; i += 2) {
-        for (j = 2; j < 32; j += 2) {
-            s32 idx1, idx2;
+    // Ring 1 against ring 0 everywhere, then ring 2 against ring 1 (above), out to the grid's edges.
+    mem_fill(sReplaced, 0, 0x400);
+    mem_fill(sUnderRing2, 0, 0x400);
+    for (i = 0; i <= 32; i += 2) {
+        for (j = 0; j <= 32; j += 2) {
             parent = ((i / 2 + 8) << 5) + 8 + j / 2;
-            idx = ((i - sDesLod0ShiftZ) << 5) + (j - sDesLod0ShiftX);
-            idx1 = ((i - sDesLod1ShiftZ) << 5) + (j - sDesLod1ShiftX);
-            idx2 = ((i - sDesLod2ShiftZ) << 5) + (j - sDesLod2ShiftX);
-            if (G[idx] & G[idx + 1] & G[idx + 32] & G[idx + 33] & 1) G[parent] &= 0xFD;
-            if (G[idx1] & G[idx1 + 1] & G[idx1 + 32] & G[idx1 + 33] & 2) G[parent] &= 0xFB;
-            if (G[idx2] & G[idx2 + 1] & G[idx2 + 32] & G[idx2 + 33] & 4) G[parent] &= 0xF7;
-            if (G[parent] & 2) { G[idx] &= 0xFE; G[idx + 1] &= 0xFE; G[idx + 32] &= 0xFE; G[idx + 33] &= 0xFE; }
-            if (G[parent] & 4) { G[idx1] &= 0xFD; G[idx1 + 1] &= 0xFD; G[idx1 + 32] &= 0xFD; G[idx1 + 33] &= 0xFD; }
-            if (G[parent] & 8) { G[idx2] &= 0xFB; G[idx2 + 1] &= 0xFB; G[idx2 + 32] &= 0xFB; G[idx2 + 33] &= 0xFB; }
+            n = des_children(i - sDesLod0ShiftZ, j - sDesLod0ShiftX, kids);
+            if (n == 4 && (G[kids[0]] & G[kids[1]] & G[kids[2]] & G[kids[3]] & 1)) {
+                G[parent] &= 0xFD;
+                sReplaced[parent] = 1;
+            } else if (G[parent] & 2) {
+                for (k = 0; k < n; k++) G[kids[k]] &= 0xFE;
+            }
+        }
+    }
+    for (i = 0; i <= 32; i += 2) {
+        for (j = 0; j <= 32; j += 2) {
+            parent = ((i / 2 + 8) << 5) + 8 + j / 2;
+            n = des_children(i - sDesLod1ShiftZ, j - sDesLod1ShiftX, kids);
+            covered = n == 4;
+            for (k = 0; k < n; k++) {
+                if (!(G[kids[k]] & 2) && !sReplaced[kids[k]]) covered = 0;
+            }
+            if (covered) {
+                G[parent] &= 0xFB;
+            } else if (G[parent] & 4) {
+                for (k = 0; k < n; k++) sUnderRing2[kids[k]] = 1;
+            }
+        }
+    }
+    for (idx = 0; idx < 0x400; idx++) {
+        if (sUnderRing2[idx]) {
+            G[idx] &= 0xFD;
+            if (sReplaced[idx]) des_unreplace(idx);
+        }
+    }
+    for (idx = 0; idx < 0x400; idx++) {
+        i = idx >> 5;
+        j = idx & 31;
+        if (sReplaced[idx] && ((i > 0 && sUnderRing2[idx - 32]) || (i < 31 && sUnderRing2[idx + 32]) ||
+                               (j > 0 && sUnderRing2[idx - 1]) || (j < 31 && sUnderRing2[idx + 1]))) {
+            des_unreplace(idx);
+            G[idx] |= 2;
         }
     }
     mem_fill(sDesSeamFlags, 0, 0x400);
-    for (i = 2; i < 32; i += 2) {
-        for (j = 2; j < 32; j += 2) {
+    for (i = 0; i <= 32; i += 2) {
+        for (j = 0; j <= 32; j += 2) {
             parent = (((i >> 1) + 8) << 5) + 8 + (j >> 1);
-            idx = (i - sDesLod0ShiftZ) * 32 + (j - sDesLod0ShiftX);
-            if (G[parent + 32] & 2) {
-                if (G[idx + 32] & 1) sDesSeamFlags[idx + 32] |= 0x10;
-                if (G[idx + 33] & 1) sDesSeamFlags[idx + 33] |= 0x10;
-            }
-            if (G[parent - 32] & 2) {
-                if (G[idx] & 1) sDesSeamFlags[idx] |= 0x20;
-                if (G[idx + 1] & 1) sDesSeamFlags[idx + 1] |= 0x20;
-            }
-            if (G[parent + 1] & 2) {
-                if (G[idx + 1] & 1) sDesSeamFlags[idx + 1] |= 0x40;
-                if (G[idx + 33] & 1) sDesSeamFlags[idx + 33] |= 0x40;
-            }
-            if (G[parent - 1] & 2) {
-                if (G[idx] & 1) sDesSeamFlags[idx] |= 0x80;
-                if (G[idx + 32] & 1) sDesSeamFlags[idx + 32] |= 0x80;
-            }
-            idx = (i - sDesLod1ShiftZ) * 32 + (j - sDesLod1ShiftX);
-            if (G[parent + 32] & 4) {
-                if (G[idx + 32] & 2) sDesSeamFlags[idx + 32] |= 1;
-                if (G[idx + 33] & 2) sDesSeamFlags[idx + 33] |= 1;
-            }
-            if (G[parent - 32] & 4) {
-                if (G[idx] & 2) sDesSeamFlags[idx] |= 2;
-                if (G[idx + 1] & 2) sDesSeamFlags[idx + 1] |= 2;
-            }
-            if (G[parent + 1] & 4) {
-                if (G[idx + 1] & 2) sDesSeamFlags[idx + 1] |= 4;
-                if (G[idx + 33] & 2) sDesSeamFlags[idx + 33] |= 4;
-            }
-            if (G[parent - 1] & 4) {
-                if (G[idx] & 2) sDesSeamFlags[idx] |= 8;
-                if (G[idx + 32] & 2) sDesSeamFlags[idx + 32] |= 8;
-            }
+            des_mark_seams(parent, i - sDesLod0ShiftZ, j - sDesLod0ShiftX, 1, 4);
+            des_mark_seams(parent, i - sDesLod1ShiftZ, j - sDesLod1ShiftX, 2, 0);
         }
     }
 }

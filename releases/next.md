@@ -1,0 +1,1 @@
+- On the Desert special track, thin sky-blue cracks no longer open in the dunes out in the distance: the ground's near, middle and far detail now meet without a gap. They showed at every aspect ratio, most often with Aspect Ratio Expand in a wide window (#57)
