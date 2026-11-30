@@ -41,3 +41,30 @@ android {
         }
     }
 }
+
+ // Generate launcher icons from the existing project artwork without duplicating source assets.
+def launcherIconSource = rootProject.file('../icons/512.png')
+def launcherIconRes = layout.buildDirectory.dir('generated/launcherIcon/res')
+def generateLauncherIcon = tasks.register('generateLauncherIcon') {
+    inputs.file(launcherIconSource)
+    outputs.dir(launcherIconRes)
+    doLast {
+        def source = javax.imageio.ImageIO.read(launcherIconSource)
+        if (source == null) throw new GradleException('Cannot decode launcher icon')
+        [mdpi:48, hdpi:72, xhdpi:96, xxhdpi:144, xxxhdpi:192].each { density, size ->
+            def folder = new File(launcherIconRes.get().asFile, "mipmap-${density}")
+            folder.mkdirs()
+            def image = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            def graphics = image.createGraphics()
+            try {
+                graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                graphics.drawImage(source, 0, 0, size, size, null)
+            } finally {
+                graphics.dispose()
+            }
+            javax.imageio.ImageIO.write(image, 'png', new File(folder, 'ic_launcher.png'))
+        }
+    }
+}
+android.sourceSets.main.res.srcDir(launcherIconRes)
+tasks.named('preBuild').configure { dependsOn(generateLauncherIcon) }
