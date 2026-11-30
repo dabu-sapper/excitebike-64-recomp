@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'org.excitebike64.recompiled'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+    defaultConfig {
+        applicationId 'org.excitebike64.recompiled'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-alpha'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake { arguments '-DANDROID_STL=c++_shared' }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+    sourceSets {
+        main {
+            java.srcDir '../vendor/SDL/android-project/app/src/main/java'
+        }
+    }
+}
