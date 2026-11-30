@@ -106,6 +106,11 @@ set(RT64_INTERPOLATE_RECT_SCROLLS ON)
 # (RT64_HASH_FILLED_FRAMEBUFFERS, off on a desktop build and on with Emscripten), and puts over the picture only what
 # the CPU writes after.
 set(RT64_HASH_FILLED_FRAMEBUFFERS ON)
+# The brick and concrete track walls are two opaque layers, a texture laid over another from the same corners,
+# triangulated another way, and where they meet a strict depth test lets the first through the second in a hatch that
+# crawls as the camera moves, at a high resolution. RT64 draws the second layer a render pixel of its depth slope nearer
+# (RT64_COPLANAR_OVERLAYS, off on a desktop build and on with Emscripten).
+set(RT64_COPLANAR_OVERLAYS ON)
 # What lies past the framebuffer's sides counts only to them when RT64 judges what covers a frame's whole width
 # (RT64_SCISSOR_INSIDE_FRAMEBUFFER, off on a desktop build and on with Emscripten): the main menu's sponsor logo draws
 # under a scissor as wide as the window (src/game/menu_logo.cpp), and without it the menu's frame and items were drawn
