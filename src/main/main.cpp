@@ -20,9 +20,14 @@
 #include "ultramodern/ultra64.h"
 #include "ultramodern/ultramodern.hpp"
 
+#ifndef __ANDROID__
 #define SDL_MAIN_HANDLED
-#ifdef _WIN32
+#endif
+#if defined(_WIN32) || defined(__ANDROID__)
 #include "SDL.h"
+#ifdef __ANDROID__
+#include "SDL_syswm.h"
+#endif
 #else
 #include "SDL2/SDL.h"
 #include "SDL2/SDL_syswm.h"
