@@ -1,0 +1,31 @@
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -1,9 +1,17 @@
+         createInfo.imageExtent.height = height;
+         createInfo.imageArrayLayers = 1;
++#ifdef __ANDROID__
++        // Android hardware buffers need only render-target usage for RT64 presentation.
++        createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
++#else
+         createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
++#endif
+         createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
++#ifdef __ANDROID__
++        createInfo.preTransform = surfaceCapabilities.currentTransform;
++#else
+         createInfo.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++#endif
+         createInfo.compositeAlpha = pickedAlphaFlag;
+         createInfo.presentMode = requiredPresentMode;
+         createInfo.clipped = VK_TRUE;
+@@ -20,6 +28,10 @@
+         VkResult res = vkCreateSwapchainKHR(commandQueue->device->vk, &createInfo, nullptr, &vk);
+         if (res != VK_SUCCESS) {
++#if defined(__ANDROID__) && defined(PLUME_SDL_VULKAN_ENABLED)
++            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "RT64 swapchain failed: result=%d format=%d usage=0x%x supported=0x%x extent=%ux%u",
++                int(res), int(createInfo.imageFormat), unsigned(createInfo.imageUsage), unsigned(surfaceCapabilities.supportedUsageFlags), width, height);
++#endif
+             fprintf(stderr, "vkCreateSwapchainKHR failed with error code 0x%X.\n", res);
+             return false;
+         }
+ 
