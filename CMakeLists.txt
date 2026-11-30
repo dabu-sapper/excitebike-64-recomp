@@ -260,6 +260,36 @@ if (ANDROID)
     endif()
 endif()
 
+# Upstream RT64 deliberately rejects creating a window on Android.
+# The port uses SDL2's Android Activity and SDL Vulkan window instead.
+# Apply the minimal Android-only support after browser patches and before
+# configuring RT64; leave desktop and web builds untouched.
+if (ANDROID)
+    set(_eb_rt64_window_patch "${CMAKE_SOURCE_DIR}/android/patches/rt64-android-sdl-window.patch")
+    execute_process(
+        COMMAND git apply --reverse --check "${_eb_rt64_window_patch}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/lib/rt64"
+        RESULT_VARIABLE _eb_rt64_window_already_patched
+        OUTPUT_QUIET ERROR_QUIET)
+    if (NOT _eb_rt64_window_already_patched EQUAL 0)
+        execute_process(
+            COMMAND git apply --check "${_eb_rt64_window_patch}"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/lib/rt64"
+            RESULT_VARIABLE _eb_rt64_window_check_result
+            ERROR_VARIABLE _eb_rt64_window_check_error)
+        if (NOT _eb_rt64_window_check_result EQUAL 0)
+            message(FATAL_ERROR "RT64 Android window patch does not apply: ${_eb_rt64_window_check_error}")
+        endif()
+        execute_process(
+            COMMAND git apply "${_eb_rt64_window_patch}"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/lib/rt64"
+            RESULT_VARIABLE _eb_rt64_window_apply_result)
+        if (NOT _eb_rt64_window_apply_result EQUAL 0)
+            message(FATAL_ERROR "Could not apply RT64 Android window patch")
+        endif()
+    endif()
+endif()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 # The Vulkan backend in Plume includes SDL_vulkan.h when enabled.
