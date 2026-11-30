@@ -265,7 +265,13 @@ if (EB_PATCHES)
     )
 endif()
 
-add_executable(Excitebike64Recompiled)
+# SDLActivity loads a native shared library on Android instead of a desktop executable.
+if (ANDROID)
+    add_library(Excitebike64Recompiled SHARED)
+    set_target_properties(Excitebike64Recompiled PROPERTIES OUTPUT_NAME main)
+else()
+    add_executable(Excitebike64Recompiled)
+endif()
 
 target_sources(Excitebike64Recompiled PRIVATE
     ${CMAKE_SOURCE_DIR}/src/main/main.cpp
