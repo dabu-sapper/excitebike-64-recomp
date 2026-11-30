@@ -1,0 +1,13 @@
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -2454,6 +2454,10 @@
+     }
+ 
+     uint32_t VulkanSwapChain::getRefreshRate() const {
++#ifdef __ANDROID__
++        // RT64 falls back to the window refresh rate when this returns zero.
++        return 0;
++#endif
+         VkRefreshCycleDurationGOOGLE refreshCycle = {};
+         VkResult res = vkGetRefreshCycleDurationGOOGLE(commandQueue->device->vk, vk, &refreshCycle);
+         if (res != VK_SUCCESS) {
