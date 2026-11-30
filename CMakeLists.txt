@@ -300,6 +300,8 @@ endif()
 
 if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
     file(WRITE "${_eb_nfd_dir}/CMakeLists.txt" "${_eb_nfd_original}")
+    # Supply the probe-only dialog implementation to all RT64 consumers.
+    target_sources(nfd INTERFACE "${CMAKE_SOURCE_DIR}/android/probe/nfd_stub.c")
 endif()
 
 set(BUILD_SHARED_LIBS OFF)
