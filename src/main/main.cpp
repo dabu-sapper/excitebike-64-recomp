@@ -504,6 +504,27 @@ void start_stack_dumps(double seconds);
 
 int main(int argc, char** argv) {
     install_crash_trace();
+#ifdef __ANDROID__
+    const char* storage = SDL_AndroidGetInternalStoragePath();
+    std::error_code storage_error;
+    if (!storage || !*storage) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No Android internal storage path");
+        return EXIT_FAILURE;
+    }
+    std::filesystem::current_path(storage, storage_error);
+    if (storage_error) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot enter Android internal storage");
+        return EXIT_FAILURE;
+    }
+    auto userdata = std::filesystem::current_path() / "userdata";
+    std::filesystem::create_directories(userdata, storage_error);
+    if (storage_error || SDL_setenv("APP_FOLDER_PATH", userdata.string().c_str(), 1) != 0 ||
+        SDL_setenv("HOME", storage, 1) != 0) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot configure Android user data path");
+        return EXIT_FAILURE;
+    }
+#endif
+
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--boot") == 0) {
             autoboot = true;
