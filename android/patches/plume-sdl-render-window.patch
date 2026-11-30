@@ -1,7 +1,7 @@
 diff --git a/plume_render_interface_types.h b/plume_render_interface_types.h
 --- a/plume_render_interface_types.h
 +++ b/plume_render_interface_types.h
-@@ -39,7 +39,7 @@ namespace plume {
+@@ -39,6 +39,6 @@ namespace plume {
      typedef HWND RenderWindow;
 -#elif defined(__ANDROID__)
 +#elif defined(__ANDROID__) && !defined(PLUME_SDL_VULKAN_ENABLED)
