@@ -35,6 +35,69 @@ public class MainActivity extends SDLActivity {
         if (focused) applyFullscreen();
     }
 
+
+    private static final int PICK_ROM = 6401;
+    private final java.util.concurrent.Semaphore pickerDone = new java.util.concurrent.Semaphore(0);
+    private final java.util.concurrent.atomic.AtomicBoolean pickerBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile String pickedPath;
+
+    // Called from the native game thread, never the Android UI thread.
+    public String pickRomFile() {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() ||
+                !pickerBusy.compareAndSet(false, true)) return null;
+        pickedPath = null;
+        pickerDone.drainPermits();
+        runOnUiThread(() -> {
+            try {
+                android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                startActivityForResult(intent, PICK_ROM);
+            } catch (RuntimeException e) {
+                android.util.Log.e("EB64", "Cannot open document picker", e);
+                pickerDone.release();
+            }
+        });
+        pickerDone.acquireUninterruptibly();
+        pickerBusy.set(false);
+        return pickedPath;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_ROM) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            pickerDone.release();
+            return;
+        }
+        final android.net.Uri uri = data.getData();
+        new Thread(() -> {
+            File destination = null;
+            try {
+                destination = File.createTempFile("rom-import-", ".z64", getCacheDir());
+                try (InputStream input = getContentResolver().openInputStream(uri);
+                     FileOutputStream output = new FileOutputStream(destination)) {
+                    if (input == null) throw new IOException("Cannot read selected document");
+                    byte[] buffer = new byte[65536];
+                    long total = 0;
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        total += count;
+                        if (total > 64L * 1024 * 1024) throw new IOException("ROM exceeds size limit");
+                        output.write(buffer, 0, count);
+                    }
+                }
+                pickedPath = destination.getAbsolutePath();
+            } catch (IOException | RuntimeException e) {
+                if (destination != null) destination.delete();
+                android.util.Log.e("EB64", "ROM import failed", e);
+            } finally {
+                pickerDone.release();
+            }
+        }, "ROM import").start();
+    }
+
     private void copyAsset(String path, File destination) throws IOException {
         String[] children = getAssets().list(path);
         if (children != null && children.length > 0) {
