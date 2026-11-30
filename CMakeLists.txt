@@ -650,6 +650,12 @@ if (ANDROID)
 endif()
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/RecompFrontend)
 
+if (ANDROID)
+    # Propagate SDL headers and the Android SDL library to frontend consumers.
+    target_link_libraries(recompui PUBLIC SDL2::SDL2)
+    target_link_libraries(recompinput PUBLIC SDL2::SDL2)
+endif()
+
 if (EB_PATCHES)
     target_link_libraries(Excitebike64Recompiled PRIVATE PatchesLib)
 endif()
