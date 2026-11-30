@@ -1,16 +1,11 @@
 diff --git a/plume_render_interface_types.h b/plume_render_interface_types.h
 --- a/plume_render_interface_types.h
 +++ b/plume_render_interface_types.h
-@@ -37,10 +37,10 @@ namespace plume {
- #if defined(_WIN64)
-     // Native HWND handle to the target window.
+@@ -39,7 +39,7 @@ namespace plume {
      typedef HWND RenderWindow;
 -#elif defined(__ANDROID__)
--    typedef ANativeWindow* RenderWindow;
- #elif defined(PLUME_SDL_VULKAN_ENABLED)
-     typedef SDL_Window *RenderWindow;
-+#elif defined(__ANDROID__)
-+    typedef ANativeWindow* RenderWindow;
- #elif defined(__linux__)
-     struct RenderWindow {
-         Display* display;
++#elif defined(__ANDROID__) && !defined(PLUME_SDL_VULKAN_ENABLED)
+     typedef ANativeWindow* RenderWindow;
+ #elif defined(__EMSCRIPTEN__)
+     // CSS selector of the canvas, such as "#canvas".
+     typedef const char *RenderWindow;
