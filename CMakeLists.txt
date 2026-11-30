@@ -177,9 +177,9 @@ if (ANDROID)
         GIT_TAG release-2.30.12
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(SDL2)
-    # RT64 uses find_package(SDL2 REQUIRED); expose the CMake package
-    # from the exact SDL2 instance built via FetchContent.
-    set(SDL2_DIR "${sdl2_BINARY_DIR}" CACHE PATH "Android SDL2 package configuration" FORCE)
+    # RT64 still uses find_package(SDL2 REQUIRED). Route it to the
+    # already-built Android SDL2 target rather than desktop SDK discovery.
+    list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/android/cmake")
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
