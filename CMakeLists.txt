@@ -416,7 +416,12 @@ if (EB_PATCHES)
 
     # The recompiler runs where the build does: for the page that is tools/recompile.sh's native N64Recomp, not the
     # runtime's target, which Emscripten would build for the browser.
-    if (EMSCRIPTEN)
+    if (ANDROID)
+        set(EB_N64RECOMP "${CMAKE_SOURCE_DIR}/build/n64recomp/N64Recomp" CACHE FILEPATH "Host-native N64Recomp executable")
+        if (NOT EXISTS "${EB_N64RECOMP}")
+            message(FATAL_ERROR "Build host N64Recomp first using tools/recompile.sh")
+        endif()
+    elseif (EMSCRIPTEN)
         set(EB_N64RECOMP ${CMAKE_SOURCE_DIR}/build/n64recomp/N64Recomp)
         # The patches call the game's functions: undeclared, a call links to a trap in WebAssembly.
         target_compile_options(PatchesLib PRIVATE -Werror=implicit-function-declaration
