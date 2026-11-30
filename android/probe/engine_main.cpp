@@ -20,8 +20,24 @@ static bool renderProbe(SDL_Window* window) {
     SDL_Log("EB64 Vulkan device created");
     auto queue = device->createCommandQueue(RenderCommandListType::DIRECT);
     if (!queue) return fail("Graphics command queue");
+    // Plume creates the surface in its constructor, but allocates the
+    // actual swapchain images only when resize() is called.
+    SDL_ClearError();
     auto swap = queue->createSwapChain(RenderSwapChainDesc(window, RenderFormat::B8G8R8A8_UNORM, 3));
-    if (!swap || swap->isEmpty()) return fail("Swapchain creation / empty swapchain");
+    if (!swap) return fail("Swapchain object creation");
+    auto* nativeSwap = static_cast<VulkanSwapChain*>(swap.get());
+    if (nativeSwap->surface == VK_NULL_HANDLE) return fail("Vulkan Android surface creation");
+    if (nativeSwap->pickedSurfaceFormat.format == VK_FORMAT_UNDEFINED) {
+        // Android devices may expose RGBA instead of the desktop BGRA format.
+        swap.reset();
+        swap = queue->createSwapChain(RenderSwapChainDesc(window, RenderFormat::R8G8B8A8_UNORM, 3));
+        if (!swap) return fail("RGBA swapchain object creation");
+        nativeSwap = static_cast<VulkanSwapChain*>(swap.get());
+        if (nativeSwap->surface == VK_NULL_HANDLE) return fail("RGBA Android surface creation");
+        if (nativeSwap->pickedSurfaceFormat.format == VK_FORMAT_UNDEFINED) return fail("No compatible BGRA/RGBA surface format");
+    }
+    if (!swap->resize()) return fail("Swapchain resize / image allocation");
+    if (swap->isEmpty()) return fail("Swapchain empty after resize");
     auto acquire = device->createCommandSemaphore();
     auto complete = device->createCommandSemaphore();
     auto fence = device->createCommandFence();
