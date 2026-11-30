@@ -1,7 +1,7 @@
 diff --git a/src/hle/rt64_application_window.cpp b/src/hle/rt64_application_window.cpp
 --- a/src/hle/rt64_application_window.cpp
 +++ b/src/hle/rt64_application_window.cpp
-@@ -106,2 +106,17 @@
+@@ -106,2 +106,16 @@
  #   elif defined(__ANDROID__)
 -        static_assert(false && "Android unimplemented");
 +        // Android SDL owns its native window through the Java Activity.
@@ -19,7 +19,7 @@ diff --git a/src/hle/rt64_application_window.cpp b/src/hle/rt64_application_wind
 +        bounds.top = 0;
 +        bounds.width = dm.w;
 +        bounds.height = dm.h;
-@@ -139,14 +154,16 @@
+@@ -139,13 +153,16 @@
          sdlWindow = SDL_CreateWindow(windowTitle, bounds.left, bounds.top, bounds.width, bounds.height, flags);
          assert((sdlWindow != nullptr) && "Failed to open window with SDL");
  
