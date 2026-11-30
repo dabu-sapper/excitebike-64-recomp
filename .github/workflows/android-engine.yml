@@ -28,6 +28,17 @@ jobs:
           sdkmanager "ndk;27.2.12479018"
           python3 -m pip install --user 'cmake==3.31.6' ninja
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # RT64's file_to_c is a build-time code generator. Compile it for the
+      # x86-64 GitHub runner, not for the Android ARM64 target.
+      - name: Build native RT64 shader embedding tool
+        shell: bash
+        run: |
+          set -eux
+          mkdir -p "$RUNNER_TEMP/eb64-host-tools"
+          c++ -std=c++17 -O2 lib/rt64/src/tools/file_to_c/file_to_c.cpp \
+            -o "$RUNNER_TEMP/eb64-host-tools/file_to_c"
+          "$RUNNER_TEMP/eb64-host-tools/file_to_c"
+          echo "$RUNNER_TEMP/eb64-host-tools" >> "$GITHUB_PATH"
       - name: Configure ARM64 engine without ROM
         shell: bash
         run: |
