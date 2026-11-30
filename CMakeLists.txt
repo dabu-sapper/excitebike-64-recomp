@@ -192,6 +192,14 @@ if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
         "add_library(nfd INTERFACE)\ntarget_include_directories(nfd INTERFACE \"\${CMAKE_CURRENT_SOURCE_DIR}/src/include\")\n")
 endif()
 
+# The Android NDK does not provide qsort_r(). The zstd dictionary
+# *training* module calls it, but the engine probe only needs zstd's
+# normal compression and decompression modules. Configure before RT64
+# adds its bundled zstd subproject.
+if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
+    set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "Disable zstd dictionary training for Android engine probe" FORCE)
+endif()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
