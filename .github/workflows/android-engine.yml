@@ -1,0 +1,40 @@
+name: Android engine compile (no ROM)
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-port]
+    paths:
+      - 'CMakeLists.txt'
+      - 'runtime-patches/**'
+      - 'lib/**'
+      - '.gitmodules'
+      - '.github/workflows/android-engine.yml'
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android NDK and host tools
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          python3 -m pip install --user 'cmake==3.31.6' ninja
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Configure ARM64 engine without ROM
+        shell: bash
+        run: |
+          set -eux
+          cmake -S . -B build/android-engine -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+            -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
+            -DEB_ANDROID_ENGINE_PROBE=ON
+      - name: Compile RT64 and N64ModernRuntime
+        run: cmake --build build/android-engine --target eb_android_engine_probe --parallel 2 --verbose
