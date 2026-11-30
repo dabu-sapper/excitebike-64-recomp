@@ -8,7 +8,7 @@ using namespace plume;
 static bool renderProbe(SDL_Window* window) {
     VulkanInterface renderer(window);
     if (!renderer.isValid()) return false;
-    auto device = renderer.createDevice();
+    auto device = renderer.createDevice("");
     if (!device) return false;
     SDL_Log("EB64 Vulkan device created");
     auto queue = device->createCommandQueue(RenderCommandListType::DIRECT);
