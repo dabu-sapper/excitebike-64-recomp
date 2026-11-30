@@ -180,7 +180,20 @@ if (ANDROID)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
+# For the static engine probe only, skip the desktop dialog implementation.
+# Keep its headers available; this does not provide dialog symbols for final linking.
+if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
+    set(_eb_nfd_dir "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/nativefiledialog-extended")
+    file(READ "${_eb_nfd_dir}/CMakeLists.txt" _eb_nfd_original)
+    file(WRITE "${_eb_nfd_dir}/CMakeLists.txt"
+        "add_library(nfd INTERFACE)\ntarget_include_directories(nfd INTERFACE \"\${CMAKE_CURRENT_SOURCE_DIR}/src/include\")\n")
+endif()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
+
+if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
+    file(WRITE "${_eb_nfd_dir}/CMakeLists.txt" "${_eb_nfd_original}")
+endif()
 
 set(BUILD_SHARED_LIBS OFF)
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime)
