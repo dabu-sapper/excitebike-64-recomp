@@ -1,1 +1,1 @@
-- The smoke rising from the Desert's campfire moves as one column at high frame rates: some of its puffs were held still between the game's frames while the rest moved, so the top of the column flickered (#58)
+- The smoke rising from the Desert's campfire moves as one column at high frame rates: some of its puffs were held still between the game's frames while the rest moved, so the top of the column flickered, and a few times a race the whole column jumped a game frame's move at once (#58)
