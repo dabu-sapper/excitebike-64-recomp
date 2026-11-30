@@ -174,7 +174,7 @@ if (ANDROID)
     set(SDL_TEST OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(SDL2
         GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-        GIT_TAG release-2.30.3
+        GIT_TAG release-2.30.12
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(SDL2)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -368,7 +368,7 @@ if (WIN32)
     if (DEFINED ENV{SDL2_VERSION})
         set(SDL2_VERSION $ENV{SDL2_VERSION})
     else()
-        set(SDL2_VERSION "2.30.3")
+        set(SDL2_VERSION "2.30.12")
     endif()
 
     FetchContent_Declare(
