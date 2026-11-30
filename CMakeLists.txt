@@ -230,8 +230,6 @@ if (ANDROID)
     endif()
 endif()
 
-add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
-
 # DXC runs on the GitHub Actions host while the libraries cross-compile
 # for Android ARM64. RT64 upstream selects DXC from CMAKE_SYSTEM_PROCESSOR
 # (target CPU), so apply a narrow host-CPU fix after the browser patches.
@@ -261,6 +259,8 @@ if (ANDROID)
         endif()
     endif()
 endif()
+
+add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 # The Vulkan backend in Plume includes SDL_vulkan.h when enabled.
 # Linking the existing SDL2 target also supplies the header directories.
