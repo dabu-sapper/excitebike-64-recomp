@@ -202,6 +202,7 @@ endif()
 # adds its bundled zstd subproject.
 if (ANDROID)
     set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "Disable zstd dictionary training for Android" FORCE)
+    set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "Disable standalone zstd tools for Android" FORCE)
 endif()
 
 # Plume uses SDL2's Vulkan entry points for the Android SDL frontend.
