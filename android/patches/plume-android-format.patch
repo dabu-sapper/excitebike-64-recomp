@@ -1,0 +1,14 @@
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -1804,7 +1804,11 @@
+         // The format a swap chain presents in at least cost, for whoever creates one and draws into it. On WebGPU it's
+         // the browser's preferred canvas format, which it presents without a copy (Firefox copies any other one through
+         // the CPU).
++#ifdef __ANDROID__
++        RenderFormat preferredSwapChainFormat = RenderFormat::R8G8B8A8_UNORM;
++#else
+         RenderFormat preferredSwapChainFormat = RenderFormat::B8G8R8A8_UNORM;
++#endif
+ 
+         // Pipelines.
+         // A pipeline built with buildInBackground leaves the device's other work running while it builds. Not so on
