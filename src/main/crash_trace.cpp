@@ -107,7 +107,8 @@ void start_stack_dumps(double seconds) {
         }
     }).detach();
 }
-#elif defined(__linux__)
+// Android uses the system native crash handler (debuggerd), including on API 29.
+#elif defined(__linux__) && !defined(__ANDROID__)
 #include <csignal>
 #include <cstdio>
 #include <cstring>
