@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(AndroidProbe LANGUAGES C CXX)
+set(SDL_SHARED ON CACHE BOOL "" FORCE)
+set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+set(SDL_TEST OFF CACHE BOOL "" FORCE)
+add_subdirectory("../vendor/SDL" "${CMAKE_CURRENT_BINARY_DIR}/SDL")
+add_library(main SHARED main.cpp)
+target_link_libraries(main PRIVATE SDL2::SDL2)
