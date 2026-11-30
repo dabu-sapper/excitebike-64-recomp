@@ -327,6 +327,16 @@ if (EB_ANDROID_ENGINE_PROBE)
     add_custom_target(eb_android_engine_probe DEPENDS rt64 librecomp ultramodern)
     add_library(main SHARED android/probe/engine_main.cpp)
     target_link_libraries(main PRIVATE plume SDL2::SDL2 dl log)
+    # Force the full RT64 archive through the Android linker, rather than
+    # only compiling its objects. Keep the known-good Vulkan probe intact.
+    # This separate link gate exposes unresolved platform dependencies
+    # before attempting RT64 startup or ROM-derived game code.
+    add_library(eb_android_rt64_link_check SHARED android/probe/engine_main.cpp)
+    target_link_libraries(eb_android_rt64_link_check PRIVATE
+        "-Wl,--whole-archive" rt64 "-Wl,--no-whole-archive"
+        plume SDL2::SDL2 dl log)
+    target_link_options(eb_android_rt64_link_check PRIVATE "-Wl,--no-undefined")
+    add_dependencies(main eb_android_rt64_link_check)
     add_dependencies(main eb_android_engine_probe)
     return()
 endif()
