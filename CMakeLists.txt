@@ -202,6 +202,12 @@ endif()
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
+# The Vulkan backend in Plume includes SDL_vulkan.h when enabled.
+# Linking the existing SDL2 target also supplies the header directories.
+if (ANDROID)
+    target_link_libraries(plume PRIVATE SDL2::SDL2)
+endif()
+
 if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
     file(WRITE "${_eb_nfd_dir}/CMakeLists.txt" "${_eb_nfd_original}")
 endif()
