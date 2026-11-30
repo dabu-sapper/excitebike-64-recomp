@@ -183,9 +183,8 @@ if (ANDROID)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
-# For the static engine probe only, skip the desktop dialog implementation.
-# Keep its headers available; this does not provide dialog symbols for final linking.
-if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
+# Android uses a temporary cancellation-only dialog backend until the document picker is implemented.
+if (ANDROID)
     set(_eb_nfd_dir "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/nativefiledialog-extended")
     file(READ "${_eb_nfd_dir}/CMakeLists.txt" _eb_nfd_original)
     file(WRITE "${_eb_nfd_dir}/CMakeLists.txt"
@@ -196,8 +195,8 @@ endif()
 # *training* module calls it, but the engine probe only needs zstd's
 # normal compression and decompression modules. Configure before RT64
 # adds its bundled zstd subproject.
-if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
-    set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "Disable zstd dictionary training for Android engine probe" FORCE)
+if (ANDROID)
+    set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "Disable zstd dictionary training for Android" FORCE)
 endif()
 
 # Plume uses SDL2's Vulkan entry points for the Android SDL frontend.
@@ -298,9 +297,9 @@ if (ANDROID)
     target_link_libraries(plume PRIVATE SDL2::SDL2)
 endif()
 
-if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
+if (ANDROID)
     file(WRITE "${_eb_nfd_dir}/CMakeLists.txt" "${_eb_nfd_original}")
-    # Supply the probe-only dialog implementation to all RT64 consumers.
+    # Supply the temporary dialog implementation to all Android RT64 consumers.
     add_library(eb_android_nfd_stub STATIC "${CMAKE_SOURCE_DIR}/android/probe/nfd_stub.c")
     target_include_directories(eb_android_nfd_stub PRIVATE "${_eb_nfd_dir}/src/include")
     target_link_libraries(nfd INTERFACE eb_android_nfd_stub)
