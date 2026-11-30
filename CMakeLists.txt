@@ -232,6 +232,36 @@ endif()
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
+# DXC runs on the GitHub Actions host while the libraries cross-compile
+# for Android ARM64. RT64 upstream selects DXC from CMAKE_SYSTEM_PROCESSOR
+# (target CPU), so apply a narrow host-CPU fix after the browser patches.
+if (ANDROID)
+    set(_eb_rt64_dir "${CMAKE_SOURCE_DIR}/lib/rt64")
+    set(_eb_rt64_dxc_patch "${CMAKE_SOURCE_DIR}/android/patches/rt64-host-dxc.patch")
+    execute_process(
+        COMMAND git apply --reverse --check "${_eb_rt64_dxc_patch}"
+        WORKING_DIRECTORY "${_eb_rt64_dir}"
+        RESULT_VARIABLE _eb_rt64_dxc_already_patched
+        OUTPUT_QUIET ERROR_QUIET)
+    if (NOT _eb_rt64_dxc_already_patched EQUAL 0)
+        execute_process(
+            COMMAND git apply --check "${_eb_rt64_dxc_patch}"
+            WORKING_DIRECTORY "${_eb_rt64_dir}"
+            RESULT_VARIABLE _eb_rt64_dxc_check_result
+            ERROR_VARIABLE _eb_rt64_dxc_check_error)
+        if (NOT _eb_rt64_dxc_check_result EQUAL 0)
+            message(FATAL_ERROR "RT64 Android host DXC patch does not apply: ${_eb_rt64_dxc_check_error}")
+        endif()
+        execute_process(
+            COMMAND git apply "${_eb_rt64_dxc_patch}"
+            WORKING_DIRECTORY "${_eb_rt64_dir}"
+            RESULT_VARIABLE _eb_rt64_dxc_apply_result)
+        if (NOT _eb_rt64_dxc_apply_result EQUAL 0)
+            message(FATAL_ERROR "Could not apply RT64 Android host DXC patch")
+        endif()
+    endif()
+endif()
+
 # The Vulkan backend in Plume includes SDL_vulkan.h when enabled.
 # Linking the existing SDL2 target also supplies the header directories.
 if (ANDROID)
