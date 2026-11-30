@@ -58,6 +58,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # SDL2's fetched Android sample contains an unrelated Gradle wrapper JAR.
+      # We build the app with the official Gradle installation below, not that
+      # sample wrapper. Remove only the unused JAR before wrapper validation;
+      # do not disable Gradle's security checks.
+      - name: Remove unused SDL Android sample Gradle wrapper
+        shell: bash
+        run: |
+          set -eux
+          find build/android-engine/_deps/sdl2-src/android-project/gradle/wrapper \
+            -maxdepth 1 -name gradle-wrapper.jar -type f -delete
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
