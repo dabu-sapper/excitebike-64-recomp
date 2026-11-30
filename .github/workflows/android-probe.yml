@@ -1,0 +1,35 @@
+name: Android ROM-free probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-port]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-probe.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Fetch SDL2
+        run: git clone --depth 1 --branch release-2.30.3 https://github.com/libsdl-org/SDL.git android/vendor/SDL
+      - name: Build ROM-free debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug -PromFreeProbe --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-probe
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
