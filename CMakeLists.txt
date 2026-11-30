@@ -200,6 +200,36 @@ if (ANDROID AND EB_ANDROID_ENGINE_PROBE)
     set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "Disable zstd dictionary training for Android engine probe" FORCE)
 endif()
 
+# Plume uses SDL2's Vulkan entry points for the Android SDL frontend.
+# Its upstream RenderWindow typedef selects ANativeWindow before SDL_Window;
+# apply our targeted patch to the nested Plume submodule at configure time.
+if (ANDROID)
+    set(_eb_plume_dir "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/plume")
+    set(_eb_plume_patch "${CMAKE_SOURCE_DIR}/android/patches/plume-sdl-render-window.patch")
+    execute_process(
+        COMMAND git apply --reverse --check "${_eb_plume_patch}"
+        WORKING_DIRECTORY "${_eb_plume_dir}"
+        RESULT_VARIABLE _eb_plume_already_patched
+        OUTPUT_QUIET ERROR_QUIET)
+    if (NOT _eb_plume_already_patched EQUAL 0)
+        execute_process(
+            COMMAND git apply --check "${_eb_plume_patch}"
+            WORKING_DIRECTORY "${_eb_plume_dir}"
+            RESULT_VARIABLE _eb_plume_check_result
+            ERROR_VARIABLE _eb_plume_check_error)
+        if (NOT _eb_plume_check_result EQUAL 0)
+            message(FATAL_ERROR "Plume Android SDL patch does not apply: ${_eb_plume_check_error}")
+        endif()
+        execute_process(
+            COMMAND git apply "${_eb_plume_patch}"
+            WORKING_DIRECTORY "${_eb_plume_dir}"
+            RESULT_VARIABLE _eb_plume_apply_result)
+        if (NOT _eb_plume_apply_result EQUAL 0)
+            message(FATAL_ERROR "Could not apply Plume Android SDL patch")
+        endif()
+    endif()
+endif()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 # The Vulkan backend in Plume includes SDL_vulkan.h when enabled.
