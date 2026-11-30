@@ -43,7 +43,8 @@ android {
 }
 
  // Generate launcher icons from the existing project artwork without duplicating source assets.
-def launcherIconSource = rootProject.file('../icons/512.png')
+def customLauncherIcon = rootProject.file('android-icon.png')
+def launcherIconSource = customLauncherIcon.isFile() ? customLauncherIcon : rootProject.file('../icons/512.png')
 def launcherIconRes = layout.buildDirectory.dir('generated/launcherIcon/res')
 def generateLauncherIcon = tasks.register('generateLauncherIcon') {
     inputs.file(launcherIconSource)
