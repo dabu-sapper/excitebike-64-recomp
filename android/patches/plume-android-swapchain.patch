@@ -1,6 +1,6 @@
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
-@@ -1,9 +1,17 @@
+@@ -1,8 +1,17 @@
          createInfo.imageExtent.height = height;
          createInfo.imageArrayLayers = 1;
 +#ifdef __ANDROID__
