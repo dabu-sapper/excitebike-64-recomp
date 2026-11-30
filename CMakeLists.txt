@@ -162,6 +162,20 @@ endif()
 include(${CMAKE_SOURCE_DIR}/runtime-patches/apply.cmake)
 eb_apply_patches()
 
+# Provide SDL before the runtime and renderer configure their dependencies.
+if (ANDROID)
+    include(FetchContent)
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL2
+        GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+        GIT_TAG release-2.30.3
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(SDL2)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 set(BUILD_SHARED_LIBS OFF)
@@ -397,6 +411,11 @@ if (APPLE)
     find_package(Threads REQUIRED)
 
     target_link_libraries(Excitebike64Recompiled PRIVATE ${CMAKE_DL_LIBS} Threads::Threads SDL2::SDL2)
+endif()
+
+if (ANDROID)
+    target_link_libraries(Excitebike64Recompiled PRIVATE SDL2::SDL2 SDL2::SDL2main)
+    target_compile_definitions(Excitebike64Recompiled PRIVATE RT64_SDL_WINDOW_VULKAN PLUME_SDL_VULKAN_ENABLED)
 endif()
 
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")
