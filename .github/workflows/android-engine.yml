@@ -6,6 +6,7 @@ on:
     paths:
       - 'CMakeLists.txt'
       - 'runtime-patches/**'
+      - 'android/patches/**'
       - 'lib/**'
       - '.gitmodules'
       - '.github/workflows/android-engine.yml'
