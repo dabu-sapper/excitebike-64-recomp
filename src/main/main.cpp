@@ -59,7 +59,7 @@
 #endif
 
 #include "icon_bytes.h"
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 #include "window_icon_bmp.h"
 #endif
 
@@ -137,7 +137,7 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
         exit_error("Failed to create window: %s\n", SDL_GetError());
     }
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     // On Windows SDL gives the window the executable's icon (icons/app.rc). Elsewhere the window has none until it is
     // given one: icons/icon.bmp, built in (CMakeLists.txt; tools/icon.py makes it).
     if (SDL_Surface* icon = SDL_LoadBMP_RW(SDL_RWFromConstMem(window_icon_bmp, (int)window_icon_bmp_size), 1)) {
@@ -520,7 +520,7 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-#if (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     // RecompFrontend finds assets/ (and portable.txt) in the working directory, which a desktop launcher, a shortcut
     // or a shell elsewhere doesn't set to the release's folder: when assets/ isn't there, work from the program's own
     // folder. Without assets/ the launcher throws on its first frame and the program closes. A dev build run from the
