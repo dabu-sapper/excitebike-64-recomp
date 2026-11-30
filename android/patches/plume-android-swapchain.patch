@@ -1,6 +1,6 @@
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
-@@ -1,8 +1,17 @@
+@@ -2346,8 +2346,17 @@
          createInfo.imageExtent.height = height;
          createInfo.imageArrayLayers = 1;
 +#ifdef __ANDROID__
@@ -18,7 +18,7 @@
          createInfo.compositeAlpha = pickedAlphaFlag;
          createInfo.presentMode = requiredPresentMode;
          createInfo.clipped = VK_TRUE;
-@@ -20,6 +28,10 @@
+@@ -2356,6 +2365,10 @@
          VkResult res = vkCreateSwapchainKHR(commandQueue->device->vk, &createInfo, nullptr, &vk);
          if (res != VK_SUCCESS) {
 +#if defined(__ANDROID__) && defined(PLUME_SDL_VULKAN_ENABLED)
