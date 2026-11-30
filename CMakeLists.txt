@@ -325,8 +325,16 @@ if (EB_ANDROID_ENGINE_PROBE)
         endif()
     endforeach()
     add_custom_target(eb_android_engine_probe DEPENDS rt64 librecomp ultramodern)
-    add_library(main SHARED android/probe/engine_main.cpp)
-    target_link_libraries(main PRIVATE plume SDL2::SDL2 dl log)
+    add_library(main SHARED android/probe/rt64_main.cpp)
+    target_include_directories(main PRIVATE
+        ${CMAKE_SOURCE_DIR}/lib/rt64/src
+        ${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib
+        ${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/hlslpp/include
+        ${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/plume
+        ${CMAKE_BINARY_DIR}/rt64/src
+        ${CMAKE_BINARY_DIR}/src)
+    target_link_libraries(main PRIVATE rt64 plume SDL2::SDL2 dl log)
+    target_link_options(main PRIVATE "-Wl,--no-undefined")
     # Force the full RT64 archive through the Android linker, rather than
     # only compiling its objects. Keep the known-good Vulkan probe intact.
     # This separate link gate exposes unresolved platform dependencies
