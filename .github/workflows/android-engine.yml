@@ -37,7 +37,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/eb64-host-tools"
           c++ -std=c++17 -O2 lib/rt64/src/tools/file_to_c/file_to_c.cpp \
             -o "$RUNNER_TEMP/eb64-host-tools/file_to_c"
-          "$RUNNER_TEMP/eb64-host-tools/file_to_c"
+          test -x "$RUNNER_TEMP/eb64-host-tools/file_to_c"
           echo "$RUNNER_TEMP/eb64-host-tools" >> "$GITHUB_PATH"
       - name: Configure ARM64 engine without ROM
         shell: bash
