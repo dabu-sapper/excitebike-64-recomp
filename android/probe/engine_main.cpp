@@ -3,29 +3,36 @@
 
 using namespace plume;
 
+static const char* failedStage = "SDL_CreateWindow";
+static bool fail(const char* stage) {
+    failedStage = stage;
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "EB64 failed at %s", stage);
+    return false;
+}
+
 // Render one frame, then keep the window alive until Back or quit.
 // A single frame avoids reusing presentation semaphores across frames.
 static bool renderProbe(SDL_Window* window) {
     VulkanInterface renderer(window);
-    if (!renderer.isValid()) return false;
+    if (!renderer.isValid()) return fail("Vulkan instance / interface");
     auto device = renderer.createDevice("");
-    if (!device) return false;
+    if (!device) return fail("Vulkan physical / logical device");
     SDL_Log("EB64 Vulkan device created");
     auto queue = device->createCommandQueue(RenderCommandListType::DIRECT);
-    if (!queue) return false;
+    if (!queue) return fail("Graphics command queue");
     auto swap = queue->createSwapChain(RenderSwapChainDesc(window, RenderFormat::B8G8R8A8_UNORM, 3));
-    if (!swap || swap->isEmpty()) return false;
+    if (!swap || swap->isEmpty()) return fail("Swapchain creation / empty swapchain");
     auto acquire = device->createCommandSemaphore();
     auto complete = device->createCommandSemaphore();
     auto fence = device->createCommandFence();
     auto cmd = queue->createCommandList();
-    if (!acquire || !complete || !fence || !cmd) return false;
+    if (!acquire || !complete || !fence || !cmd) return fail("Command list / synchronization objects");
     uint32_t index = 0;
-    if (!swap->acquireTexture(acquire.get(), &index)) return false;
+    if (!swap->acquireTexture(acquire.get(), &index)) return fail("Acquire swapchain image");
     auto* texture = swap->getTexture(index);
     const RenderTexture* attachment = texture;
     auto framebuffer = device->createFramebuffer(RenderFramebufferDesc(&attachment, 1));
-    if (!framebuffer) return false;
+    if (!framebuffer) return fail("Framebuffer creation");
     cmd->begin();
     cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(texture, RenderTextureLayout::COLOR_WRITE));
     cmd->setFramebuffer(framebuffer.get());
@@ -39,7 +46,7 @@ static bool renderProbe(SDL_Window* window) {
     const bool presented = swap->present(index, &signal, 1);
     queue->waitForCommandFence(fence.get());
     vkDeviceWaitIdle(static_cast<VulkanDevice*>(device.get())->vk);
-    if (!presented) return false;
+    if (!presented) return fail("Present swapchain image");
     SDL_Log("EB64 Vulkan green frame presented");
     bool running = true;
     while (running) {
@@ -59,7 +66,9 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int, char**) {
     bool ok = window && renderProbe(window);
     if (!ok) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "EB64 Vulkan probe failed: %s", SDL_GetError());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Vulkan probe", "Vulkan test failed. See Android logcat for EB64 messages.", window);
+        char message[1024];
+        SDL_snprintf(message, sizeof(message), "Vulkan test failed at:\n%s\n\nSDL: %s", failedStage, SDL_GetError());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Vulkan probe diagnostics", message, window);
     }
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
