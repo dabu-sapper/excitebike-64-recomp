@@ -193,6 +193,21 @@ endif()
 
 target_include_directories(rt64 PRIVATE ${CMAKE_BINARY_DIR}/rt64/src)
 
+# Dependency-only Android CI: stop before any ROM-derived targets.
+option(EB_ANDROID_ENGINE_PROBE "Configure only Android engine dependencies" OFF)
+if (EB_ANDROID_ENGINE_PROBE)
+    if (NOT ANDROID)
+        message(FATAL_ERROR "Engine probe requires Android NDK toolchain")
+    endif()
+    foreach(engine_target rt64 librecomp ultramodern)
+        if (NOT TARGET ${engine_target})
+            message(FATAL_ERROR "Missing engine target: ${engine_target}")
+        endif()
+    endforeach()
+    add_custom_target(eb_android_engine_probe DEPENDS rt64 librecomp ultramodern)
+    return()
+endif()
+
 # RecompiledFuncs: the game's code, from N64Recomp us.toml (tools/recompile.sh)
 add_library(RecompiledFuncs STATIC)
 
