@@ -1,0 +1,39 @@
+diff --git a/src/hle/rt64_application_window.cpp b/src/hle/rt64_application_window.cpp
+--- a/src/hle/rt64_application_window.cpp
++++ b/src/hle/rt64_application_window.cpp
+@@ -106,2 +106,17 @@
+ #   elif defined(__ANDROID__)
+-        static_assert(false && "Android unimplemented");
++        // Android SDL owns its native window through the Java Activity.
++        // Use the display's dimensions instead of desktop window positioning.
++        if (!SDL_WasInit(SDL_INIT_VIDEO) && (SDL_VideoInit(nullptr) != 0)) {
++            fprintf(stderr, "SDL_VideoInit failed on Android: %s\n", SDL_GetError());
++            return;
++        }
++        SDL_DisplayMode dm{};
++        if (SDL_GetCurrentDisplayMode(0, &dm) != 0) {
++            fprintf(stderr, "SDL_GetCurrentDisplayMode failed on Android: %s\n", SDL_GetError());
++            return;
++        }
++        bounds.left = 0;
++        bounds.top = 0;
++        bounds.width = dm.w;
++        bounds.height = dm.h;
+@@ -139,14 +154,16 @@
+         sdlWindow = SDL_CreateWindow(windowTitle, bounds.left, bounds.top, bounds.width, bounds.height, flags);
+         assert((sdlWindow != nullptr) && "Failed to open window with SDL");
+ 
+         // Get native window handles from the window.
++#   if !defined(__ANDROID__)
+         SDL_SysWMinfo wmInfo;
+         SDL_VERSION(&wmInfo.version);
+         SDL_GetWindowWMInfo(sdlWindow, &wmInfo);
++#   endif
+ #   if defined(_WIN32)
+         windowHandle = wmInfo.info.win.window;
+ #   elif defined(RT64_SDL_WINDOW_VULKAN)
+         windowHandle = sdlWindow;
+ #   elif defined(__ANDROID__)
+-        static_assert(false && "Android unimplemented");
++        // Non-SDL Vulkan backends are not supported by this Android port.
++        static_assert(false && "Android requires RT64_SDL_WINDOW_VULKAN");
