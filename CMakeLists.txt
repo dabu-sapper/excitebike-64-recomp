@@ -74,6 +74,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 set(RT64_STATIC TRUE)
 set(RT64_SDL_WINDOW_VULKAN TRUE)
+if (ANDROID)
+    # Propagate the SDL Vulkan backend selection to renderer and frontend targets.
+    add_compile_definitions(RT64_SDL_WINDOW_VULKAN PLUME_SDL_VULKAN_ENABLED)
+endif()
 # No VI while RT64 is stalled in one list or screen update (N64Recomp-browser's docs/forks.md), on with Emscripten and
 # here on the desktop too: gfxRetrace_Callback steps the game whatever its lists do, so a long stall let it run on and
 # rewrite the list RT64 was still reading, and on Mesa's software Vulkan the picture stopped for good after 90 s.
@@ -415,7 +419,6 @@ endif()
 
 if (ANDROID)
     target_link_libraries(Excitebike64Recompiled PRIVATE SDL2::SDL2 SDL2::SDL2main)
-    target_compile_definitions(Excitebike64Recompiled PRIVATE RT64_SDL_WINDOW_VULKAN PLUME_SDL_VULKAN_ENABLED)
 endif()
 
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")
