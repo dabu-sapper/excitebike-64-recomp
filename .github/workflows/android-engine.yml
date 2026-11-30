@@ -7,6 +7,8 @@ on:
       - 'CMakeLists.txt'
       - 'runtime-patches/**'
       - 'android/patches/**'
+      - 'android/probe/engine_main.cpp'
+      - 'android/app/**'
       - 'lib/**'
       - '.gitmodules'
       - '.github/workflows/android-engine.yml'
@@ -25,7 +27,7 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android NDK and host tools
         run: |
-          sdkmanager "ndk;27.2.12479018"
+          sdkmanager "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           python3 -m pip install --user 'cmake==3.31.6' ninja
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # RT64's file_to_c is a build-time code generator. Compile it for the
@@ -50,3 +52,31 @@ jobs:
             -DEB_ANDROID_ENGINE_PROBE=ON
       - name: Compile RT64 and N64ModernRuntime
         run: cmake --build build/android-engine --target eb_android_engine_probe --parallel 2 --verbose
+      - name: Link Vulkan smoke test
+        run: cmake --build build/android-engine --target main --parallel 2 --verbose
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Stage native libraries and SDL Java sources
+        shell: bash
+        run: |
+          set -eux
+          mkdir -p android/engine-jni/arm64-v8a android/vendor
+          cp build/android-engine/libmain.so android/engine-jni/arm64-v8a/
+          SDL_LIB=$(find build/android-engine -name libSDL2.so -type f | head -n 1)
+          test -n "$SDL_LIB"
+          cp "$SDL_LIB" android/engine-jni/arm64-v8a/libSDL2.so
+          cp "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/engine-jni/arm64-v8a/
+          git clone --depth 1 --branch release-2.30.12 https://github.com/libsdl-org/SDL.git android/vendor/SDL
+      - name: Package ROM-free Vulkan test APK
+        working-directory: android
+        run: gradle :app:assembleDebug -PengineProbe --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-vulkan-probe
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
