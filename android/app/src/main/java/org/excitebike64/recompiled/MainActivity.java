@@ -17,9 +17,26 @@ public class MainActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         try {
+            File storage = getExternalFilesDir(null);
+            if (storage == null) throw new IOException("Android app storage unavailable");
+            File marker = new File(storage, ".private-storage-migrated");
+            if (!marker.exists()) {
+                copyMissing(new File(getFilesDir(), "userdata"), new File(storage, "userdata"));
+                // Also preserve data from older builds that used HOME or the working directory.
+                File[] oldFiles = getFilesDir().listFiles();
+                if (oldFiles == null) throw new IOException("Cannot list old app storage");
+                for (File old : oldFiles) {
+                    String name = old.getName();
+                    if (!name.equals("userdata") && !name.equals("assets") &&
+                            !name.equals("recompcontrollerdb.txt")) {
+                        copyMissing(old, new File(storage, name));
+                    }
+                }
+                if (!marker.createNewFile() && !marker.exists()) throw new IOException("Cannot mark migration");
+            }
             for (String name : getAssets().list("")) {
                 if (name.equals("assets") || name.equals("recompcontrollerdb.txt")) {
-                    copyAsset(name, new File(getFilesDir(), name));
+                    copyAsset(name, new File(storage, name));
                 }
             }
         } catch (IOException e) {
@@ -96,6 +113,24 @@ public class MainActivity extends SDLActivity {
                 pickerDone.release();
             }
         }, "ROM import").start();
+    }
+
+    private void copyMissing(File source, File destination) throws IOException {
+        if (!source.exists()) return;
+        if (source.isDirectory()) {
+            if (!destination.isDirectory() && !destination.mkdirs()) throw new IOException("Cannot create " + destination);
+            File[] children = source.listFiles();
+            if (children == null) throw new IOException("Cannot list " + source);
+            for (File child : children) copyMissing(child, new File(destination, child.getName()));
+        } else if (!destination.exists()) {
+            File temporary = File.createTempFile("migration-", ".tmp", destination.getParentFile());
+            try {
+                java.nio.file.Files.copy(source.toPath(), temporary.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                java.nio.file.Files.move(temporary.toPath(), destination.toPath());
+            } finally {
+                temporary.delete();
+            }
+        }
     }
 
     private void copyAsset(String path, File destination) throws IOException {
