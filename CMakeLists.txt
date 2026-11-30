@@ -273,6 +273,29 @@ if (ANDROID)
             message(FATAL_ERROR "Could not apply Plume Android swapchain patch")
         endif()
     endif()
+    set(_eb_plume_format_patch "${CMAKE_SOURCE_DIR}/android/patches/plume-android-format.patch")
+    execute_process(
+        COMMAND git apply --reverse --check "${_eb_plume_format_patch}"
+        WORKING_DIRECTORY "${_eb_plume_dir}"
+        RESULT_VARIABLE _eb_plume_already_patched
+        OUTPUT_QUIET ERROR_QUIET)
+    if (NOT _eb_plume_already_patched EQUAL 0)
+        execute_process(
+            COMMAND git apply --check "${_eb_plume_format_patch}"
+            WORKING_DIRECTORY "${_eb_plume_dir}"
+            RESULT_VARIABLE _eb_plume_check_result
+            ERROR_VARIABLE _eb_plume_check_error)
+        if (NOT _eb_plume_check_result EQUAL 0)
+            message(FATAL_ERROR "Plume Android format patch does not apply: ${_eb_plume_check_error}")
+        endif()
+        execute_process(
+            COMMAND git apply "${_eb_plume_format_patch}"
+            WORKING_DIRECTORY "${_eb_plume_dir}"
+            RESULT_VARIABLE _eb_plume_apply_result)
+        if (NOT _eb_plume_apply_result EQUAL 0)
+            message(FATAL_ERROR "Could not apply Plume Android format patch")
+        endif()
+    endif()
 endif()
 
 # DXC runs on the GitHub Actions host while the libraries cross-compile
