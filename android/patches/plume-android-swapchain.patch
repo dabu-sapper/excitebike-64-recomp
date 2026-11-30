@@ -1,6 +1,17 @@
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
-@@ -2346,8 +2346,17 @@
+@@ -12,6 +12,10 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <climits>
+ #include <unordered_map>
++
++#if defined(__ANDROID__) && defined(PLUME_SDL_VULKAN_ENABLED)
++#include <SDL_log.h>
++#endif
+ 
+ #if DLSS_ENABLED
+@@ -2346,8 +2350,17 @@
          createInfo.imageExtent.height = height;
          createInfo.imageArrayLayers = 1;
 +#ifdef __ANDROID__
@@ -18,7 +29,7 @@
          createInfo.compositeAlpha = pickedAlphaFlag;
          createInfo.presentMode = requiredPresentMode;
          createInfo.clipped = VK_TRUE;
-@@ -2356,6 +2365,10 @@
+@@ -2356,6 +2369,10 @@
          VkResult res = vkCreateSwapchainKHR(commandQueue->device->vk, &createInfo, nullptr, &vk);
          if (res != VK_SUCCESS) {
 +#if defined(__ANDROID__) && defined(PLUME_SDL_VULKAN_ENABLED)
