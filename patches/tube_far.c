@@ -12,6 +12,12 @@
 // sky's backdrop behind, and that cut moving towards the camera, not a section appearing, is the scenery popping in
 // over a crest. The game's fog is about three quarters thick there.
 //
+// Excite 3D's side view culls to a strip of sections round the player's, and eb_excite3d_cull
+// (src/game/widescreen.cpp), called here after tube_cull_sections, adds those a wide view's sides see. It is called
+// from here because this file replaces tube_update_view, so a us.toml hook inside the game's own (where it was first)
+// never runs: from v0.1.20, when both came in, to v0.1.30 the side view was the console's strip at every width
+// (tools/ci/check_repo.py now fails a hook on a function a patch replaces).
+//
 // With Far, tube_update_view (copied here as it is but for the calls) moves the far clip to FAR_CLIP (22135, 354 m),
 // and adds after the game's cull every other section ahead of the camera, before the far clip and within the view by
 // the game's own test (sCullSlope, which src/game/widescreen.cpp's hook in tube_cull_sections has widened with the
@@ -46,6 +52,8 @@ void tube_cull_sections(TrackModelList *sections, s32 view);
 
 // Whether the General tab's Draw Distance is Far (src/game/draw_distance.cpp).
 s32 eb_draw_far(void);
+// Excite 3D's side view: marks visible as well the sections the wide view's sides see (src/game/widescreen.cpp).
+void eb_excite3d_cull(s32 view);
 
 #define gFarClip (*(s32 *)0x800C2D30)
 #define gNumViews (*(s32 *)0x800C2ED4)
@@ -249,15 +257,16 @@ static void far_fog(s32 view) {
     sTubeFogFar[view] = (s32)(start + (1000.0f - start) / atClip + 0.5f);
 }
 
-/* Culls the sections for a view (with Far, moving the far clip, adding sections and moving the fog to match, above),
-   then gives each object and water model the view bits of its section (whose index is in the high half of its
-   mask). */
+/* Culls the sections for a view (in Excite 3D's side view, out to a wide view's sides; with Far, moving the far clip,
+   adding sections and moving the fog to match, above), then gives each object and water model the view bits of its
+   section (whose index is in the high half of its mask). */
 RECOMP_PATCH void tube_update_view(s32 view) {
     u32 i;
     TrackModel *model;
 
     tube_calc_fog_range(view, &sTubeFogNear[view], &sTubeFogFar[view]);
     tube_cull_sections(gTrackSections, view);
+    eb_excite3d_cull(view);
     if (eb_draw_far()) {
         gFarClip = FAR_CLIP;
         add_far_sections(gTrackSections, view);
