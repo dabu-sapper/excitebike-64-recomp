@@ -1,1 +1,2 @@
 - On the Special Track Excite 3D's side view in a wide window, the stands, the FOX wall, the grass and the track reach the picture's left and right edges again, wherever the rider is, instead of stopping short with the sky's light blue beside them (#114)
+- On Rider Select in a wide window, the stats card's labels slide on past the 4:3 picture's side with the card instead of being cut mid-letter there, and the bars' fills stay in their places as the card slides out and back instead of shaking against their frames (#113)
