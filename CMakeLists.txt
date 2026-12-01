@@ -93,7 +93,9 @@ set(RT64_SKIP_COLLAPSED_MATCHES ON)
 # Each rider is drawn through a projection of its own, under a matrix group of its own (patches/riders.c), and RT64
 # pairs a scene only with one of the same group (RT64_PAIR_SCENES_BY_ID, off on a desktop build and on with
 # Emscripten), or in the frames between it paired a rider in the distance with another rider's scene, and drew it at
-# that one's place, merged with it, or not at all.
+# that one's place, merged with it, or not at all. With it, RT64_SKIP_CAMERA_CUTS judges a camera in a group of its own
+# too (rt64 f959b2e), so the race's cuts are judged through the riders' cameras: unjudged, a shot change was drawn
+# partway from one shot to the other in the frames between.
 set(RT64_PAIR_SCENES_BY_ID ON)
 # The race's sky is 2D strips whose texture the game scrolls as the camera turns (src/game/sky.cpp), so RT64 slides the
 # texture in the frames between (RT64_INTERPOLATE_RECT_SCROLLS, off on a desktop build and on with Emscripten), or the
