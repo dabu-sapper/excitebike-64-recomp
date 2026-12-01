@@ -1,0 +1,1 @@
+- With Draw Distance on Far, the far cliffs and track on the outdoor tracks fade into a thinner haze instead of standing out as flat, untextured shapes in the fog's colour, which on Canyon Chasm looked like hills, floating track pieces and towers behind the canyon walls. The fog starts where the console's does and is never whole before the far end of what Far draws (#106)
