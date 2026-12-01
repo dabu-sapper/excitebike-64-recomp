@@ -12,9 +12,12 @@
 // call of a buffer of this file's, which sets it and returns. A view narrower than the screen (two players side by
 // side, three or four) keeps the game's, whose sides part one view from the next, and so does every view in a window
 // no wider than 4:3. Nothing else under it reaches past the screen's sides: the bio and its panels, the name and the
-// arrows lie inside it. The game sets the whole screen's scissor again after its players (for the C buttons), and
-// RT64_SCISSOR_INSIDE_FRAMEBUFFER (CMakeLists.txt) keeps a scissor past the framebuffer's sides from stretching what is
-// drawn under it.
+// arrows lie inside it. The card's labels are text, which the game queues there and draws later with font_render, under
+// a second scissor it sets just before, over its players' views together (the whole screen with one player or two):
+// us.toml hooks that one too, so the labels slide on with their card. Left at 4:3, it cut them mid-letter at the 4:3
+// picture's side while the card's frame and bars went on past it. The game sets the whole screen's scissor again after
+// its players (for the C buttons), and RT64_SCISSOR_INSIDE_FRAMEBUFFER (CMakeLists.txt) keeps a scissor past the
+// framebuffer's sides from stretching what is drawn under it.
 
 #include <cmath>
 #include <cstdint>

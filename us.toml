@@ -346,6 +346,15 @@ func = "shell_draw_screen"
 before_vram = 0x80085EC0
 text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); eb_stats_card_scissor(rdram, (uint32_t)ctx->r6); }"
 
+# And at the scissor it sets again before font_render draws the players' text (the card's labels among it), one or
+# two players: at the store of its second word ($v1 into 4($a3)), which the hook makes first, so the call can rewrite
+# the command; $v1 then holds the word the call left, which the store writes again. Not after the store: 0x80087688 is
+# the label three and four players branch to, $a3 something else there.
+[[patches.hook]]
+func = "shell_draw_screen"
+before_vram = 0x80087684
+text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); MEM_W(0X4, ctx->r7) = ctx->r3; eb_stats_card_scissor(rdram, (uint32_t)ctx->r7); ctx->r3 = MEM_W(0X4, ctx->r7); }"
+
 # The boot's logos and notices kept at 4:3 (src/game/splash.cpp): on both sides of the render_draw_image call that
 # draws the screen's background in shell_draw, the list in $a3 and the screen in $s7 before it, the list's end in $v0
 # after.
