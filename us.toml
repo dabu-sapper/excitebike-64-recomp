@@ -286,8 +286,8 @@ before_vram = 0x80006D58
 text = "{ void eb_hud_end(uint8_t*, uint32_t); eb_hud_end(rdram, (uint32_t)ctx->r30); }"
 
 # The race's sky across the whole window (src/game/sky.cpp): before render_draw_race's call to sky_draw (its list in
-# $a0; the store in its delay slot is to the command before), at sky_draw_strip's entry (the view in $a1, the list in
-# $a3), and after the call, the list's end in $v0; and the same around its call to render_clear_viewports (its list in
+# $a0; the store in its delay slot is to the command before), at sky_draw_strip's entry (the image's row in $a0, the view
+# in $a1, the list in $a3), and after the call, the list's end in $v0; and the same around its call to render_clear_viewports (its list in
 # $fp, which the delay slot copies to $a0).
 [[patches.hook]]
 func = "render_draw_race"
@@ -297,7 +297,7 @@ text = "{ void eb_sky_begin(uint8_t*, uint32_t, int32_t); eb_sky_begin(rdram, (u
 [[patches.hook]]
 func = "sky_draw_strip"
 before_vram = 0x80034090
-text = "{ void eb_sky_strip(uint8_t*, int32_t, uint32_t); eb_sky_strip(rdram, (int32_t)ctx->r5, (uint32_t)ctx->r7); }"
+text = "{ void eb_sky_strip(uint8_t*, int32_t, int32_t, uint32_t); eb_sky_strip(rdram, (int32_t)ctx->r4, (int32_t)ctx->r5, (uint32_t)ctx->r7); }"
 
 [[patches.hook]]
 func = "render_draw_race"
