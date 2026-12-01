@@ -16,6 +16,16 @@
 // gEXTextureRectangle, whose coordinates are signed 16 bits, at the same place and size, under an extended scissor as
 // far out, the view's own rows high, the game's put back after them, as patches/particles.c draws the particles. With
 // no margin (Original, a window no wider than 4:3, split screens side by side) both are the game's own.
+//
+// render_draw_riders draws each rider through a projection of its own: the view's camera times the bike's matrix
+// (bikeViewMtx), or while the rider is thrown off, the body through the body's (bodyViewMtx) and the bike after it
+// through the bike's. RT64 makes a scene of each such projection and pairs it, in the frames it draws between the
+// game's, with whichever scene of the game frame before has the closest camera, which is often another rider's, or
+// the world's when its camera is close: in frame dumps at 120 Hz of a Goldmine Rush race, the riders in the distance
+// were drawn in the frames between at another rider's place, merged with one, or not at all. So each projection the
+// function loads is under a matrix group of its own, one for each rider, view and matrix (RIDER_GROUP_ID), and RT64
+// pairs a scene only with one of the same group (RT64_PAIR_SCENES_BY_ID, CMakeLists.txt). A rider that moved further
+// than RIDER_JUMP in a frame (back on the track after a crash) takes a new group, so it isn't swept across.
 
 #include "patches.h"
 
@@ -248,5 +258,296 @@ RECOMP_PATCH Gfx *render_draw_place_markers(Gfx *gdl, s32 dyn) {
     gDPSetTexturePersp(gdl++, G_TP_PERSP);
     gDPSetDepthSource(gdl++, G_ZS_PIXEL);
     gDPSetTextureFilter(gdl++, G_TF_BILERP);
+    return gdl;
+}
+
+// What render_draw_riders reads, by address (the decomp's versions/us_rev1/symbols.txt).
+#define gCheatFlags (*(s32 *)0x800C2BC0)
+#define gDrawFlags (*(s32 *)0x800C2C90)
+#define gPodiumMode (*(s32 *)0x800C2C98)
+#define gRiderAlpha ((s32 *)0x800C2CCC)
+#define gPrimBoneMtx (*(Mtx **)0x800C95B0)
+#define gCamTargetOverride (*(s32 *)0x800C9F90)
+#define sRiderDrawFlags ((s32 *)0x800DC9D8)
+#define sBikePartDLs ((BikePartDLs *)0x800DCA30)
+#define sRiderSkinTextures ((u32(*)[6])0x800E1F20)
+#define sBikePartModels ((BikePartModels *)0x800E2220)
+#define sRidersDrawn (*(s32 *)0x800E23B8)
+#define sCurViewport (*(s32 *)0x800E23BC)
+#define sBikeLowDL (*(u32 *)0x800E2468)
+#define gGfxFrameIndex (*(s32 *)0x800E3A50)
+#define gGame (*(Game *)0x800F0710)
+#define gEvent (*(Event *)0x800F0F48)
+
+void render_update_rider_palette(s32 rider, s32 view);
+Gfx *prim_build_dl(s32 flags, void *model, void *sets, Gfx *gdl);
+
+// gRiderGfx's entries as render_draw_riders reads them (render.c's Bike), 0xA80 bytes each.
+typedef struct RiderBike {
+    u32 riderTex;
+    u32 podiumTex;
+    u32 bikeTex;
+    u8 padC[0x14 - 0xC];
+    u32 riderPal;
+    u8 *selectPals;
+    u16 bikePal[(0x224 - 0x1C) / 2];
+    Gfx *riderDLLow;
+    Gfx *riderDLHigh;
+    u32 riderVtxLow;
+    u32 riderVtxHigh;
+    u32 boneMtx[2];
+    Mtx *partMtx[2];
+    u8 pad244[0x448 - 0x244];
+    Mtx bikeViewMtx[16]; // 2 frames of 4 views, then 8 unused
+    Mtx bodyViewMtx[8];
+    u8 padA48[0xA4C - 0xA48];
+    u8 *ponytailMtx; // 0xC0 bytes a frame: three bones
+    u8 padA50[4];
+    void *ponytailModel;
+    u8 padA58[0xA80 - 0xA58];
+} RiderBike;
+#define gRiderBikes ((RiderBike *)gRiderGfx)
+
+// The bike's six parts' lists and vertex segments at the two levels of detail (render.c's DlPair and SegPair).
+typedef struct BikePartDLs {
+    Gfx *dl0;
+    Gfx *dl4;
+} BikePartDLs;
+typedef struct BikePartSeg {
+    u8 pad0[4];
+    u32 seg;
+} BikePartSeg;
+typedef struct BikePartModels {
+    BikePartSeg *p0;
+    BikePartSeg *p4;
+} BikePartModels;
+
+// The riders' projections' matrix groups: this, with the rider in bits 0-3, the view in 4-5, the matrix in 6 (the
+// thrown body's, else the bike's) and a generation in 8-15.
+#define RIDER_GROUP_ID 0x52440000
+#define RIDER_MATRIX_BIKE 0
+#define RIDER_MATRIX_BODY 1
+// A rider moved further than this in a frame (mm) is somewhere else, not on its way.
+#define RIDER_JUMP 8000
+#define RIDER_ABS(x) (((x) < 0) ? -(x) : (x))
+
+static u8 sRiderGeneration[8];
+static u8 sRiderHasLast[8];
+static Vec3i sRiderLastPos[8];
+
+static void rider_check_jump(s32 rider) {
+    Vec3i *pos = &gRiders[rider].drawPos;
+    if (sRiderHasLast[rider] && ((RIDER_ABS(pos->x - sRiderLastPos[rider].x) > RIDER_JUMP) ||
+                                 (RIDER_ABS(pos->y - sRiderLastPos[rider].y) > RIDER_JUMP) ||
+                                 (RIDER_ABS(pos->z - sRiderLastPos[rider].z) > RIDER_JUMP))) {
+        sRiderGeneration[rider]++;
+    }
+    sRiderLastPos[rider] = *pos;
+    sRiderHasLast[rider] = 1;
+}
+
+// Loads a rider's projection, its matrix `which` (RIDER_MATRIX_*), under the rider's matrix group for it. The camera
+// is interpolated as RT64 does one without a group (rt64_game_frame.cpp's matchScene): the matrix as it is, not
+// decomposed.
+static Gfx *rider_load_projection(Gfx *gdl, s32 rider, s32 view, s32 fb, s32 which) {
+    Mtx *mtx = (which == RIDER_MATRIX_BODY) ? &gRiderBikes[rider].bodyViewMtx[fb * 4 + view]
+                                            : &gRiderBikes[rider].bikeViewMtx[fb * 4 + view];
+    gEXMatrixGroup(gdl++, RIDER_GROUP_ID | (sRiderGeneration[rider] << 8) | (which << 6) | ((view & 3) << 4) | rider,
+                   G_EX_INTERPOLATE_SIMPLE, G_EX_PUSH, G_MTX_PROJECTION, G_EX_COMPONENT_INTERPOLATE,
+                   G_EX_COMPONENT_INTERPOLATE, G_EX_COMPONENT_INTERPOLATE, G_EX_COMPONENT_INTERPOLATE,
+                   G_EX_COMPONENT_INTERPOLATE, G_EX_COMPONENT_SKIP, G_EX_COMPONENT_SKIP, G_EX_ORDER_LINEAR,
+                   G_EX_EDIT_NONE, G_EX_ASPECT_AUTO, G_EX_COMPONENT_SKIP, G_EX_COMPONENT_SKIP);
+    gSPMatrix(gdl++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+    return gdl;
+}
+
+// Draws the riders, opaque or translucent ones (gRiderAlpha), in each view: the palettes, the body at its level of
+// detail (the ponytail too), then the six bike parts or, far away, the one-piece bike. The decomp's, but for each
+// projection loaded under its matrix group (rider_load_projection) and the original's dead code left out.
+RECOMP_PATCH Gfx *render_draw_riders(Gfx *gdl, s32 fb, s32 dyn, s32 translucent) {
+    s32 view;
+    s32 rider;
+    s32 k;
+    s32 lod;
+    u32 lodBits;
+    s32 viewSet;
+    u32 *segs;
+
+    gEXEnable(gdl++);
+    for (rider = 0; rider < 8; rider++) {
+        if (gRiders[rider].inactive == 0) {
+            rider_check_jump(rider);
+        }
+    }
+    for (view = 0; view < gNumViews; view++) {
+        viewSet = 0;
+        for (rider = 0; rider < 8; rider++) {
+            if (gRiders[rider].inactive != 0) {
+                continue;
+            }
+            lodBits = gRiderViewLod[rider] >> (view * 8);
+            if (!(lodBits & 0xFF)) {
+                continue;
+            }
+            k = gRiderAlpha[rider] != 0xFF;
+            if (k != translucent) {
+                continue;
+            }
+            if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                lod = RIDER_LOD_MID;
+                if (rider == gGame.riders[view]) {
+                    lod = RIDER_LOD_HIGH;
+                }
+            } else {
+                lod = lodBits & 0xF;
+                if (gNumScreens >= 3) {
+                    if (lod == RIDER_LOD_HIGH) {
+                        lod = RIDER_LOD_MID;
+                    }
+                    if (view == rider && lod == RIDER_LOD_LOW) {
+                        lod = RIDER_LOD_MID;
+                    }
+                }
+                if (gNumScreens == 2 && view == rider) {
+                    lod = RIDER_LOD_HIGH;
+                }
+                if (gEvent.noPlayers != 0 && rider == 0) {
+                    lod = RIDER_LOD_HIGH;
+                }
+                if (gNumScreens == 1 && (rider == gCamTargetOverride || (gCamTargetOverride == -1 && rider == 0))) {
+                    lod = RIDER_LOD_HIGH;
+                }
+            }
+            if (gPodiumMode != 0) {
+                lod = RIDER_LOD_HIGH;
+                if (gRiderBikes[rider].riderDLHigh == 0) {
+                    continue;
+                }
+            }
+            if (!viewSet) {
+                gdl = render_set_viewport(gdl, dyn, view, 1);
+                viewSet = 1;
+            }
+            sRidersDrawn++;
+            if (!(sRiderDrawFlags[rider] & 4)) { // the palette is up to date this frame
+                render_update_rider_palette(rider, view);
+                if (!(gGame.flags & GAME_FLAG_RIDER_SELECT)) {
+                    sRiderDrawFlags[rider] |= 4;
+                }
+            }
+            if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                if (gGame.numPlayers == 1) {
+                    gDPLoadTLUT_pal256(gdl++, gRiderBikes[rider].selectPals + gGame.riderSkinSel * 0x200);
+                } else {
+                    gDPLoadTLUT_pal256(gdl++, gRiderBikes[rider].selectPals + view * 0x200);
+                }
+            } else {
+                gDPLoadTLUT_pal256(gdl++, gRiderBikes[rider].riderPal);
+            }
+            gdl = rider_load_projection(gdl, rider, view, fb,
+                                        (gRiders[rider].crashState != 0) ? RIDER_MATRIX_BODY : RIDER_MATRIX_BIKE);
+            if (translucent == 0) {
+                gDPSetRenderMode(gdl++, 0x442230, 0);
+            } else {
+                gDPSetRenderMode(gdl++, 0x404A70, 0);
+                gDPSetPrimColor(gdl++, 0, 0, 0, 0, 0, gRiderAlpha[rider]);
+            }
+            gDPSetCombine(gdl++, 0xFFFFFF, 0xFFFCF67B);
+            if (gDrawFlags & DRAW_BIKES) {
+                if (lod == RIDER_LOD_HIGH) {
+                    gSPSegment(gdl++, 1, gRiderBikes[rider].riderVtxHigh & 0xFFFFFF);
+                    if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                        if (gGame.numPlayers == 1) {
+                            gSPSegment(gdl++, 2, sRiderSkinTextures[rider][gGame.riderSkinSel] & 0xFFFFFF);
+                        } else {
+                            gSPSegment(gdl++, 2, sRiderSkinTextures[rider][view] & 0xFFFFFF);
+                        }
+                    } else {
+                        gSPSegment(gdl++, 2, gRiderBikes[rider].riderTex & 0xFFFFFF);
+                        gSPSegment(gdl++, 3, gRiderBikes[rider].podiumTex & 0xFFFFFF);
+                    }
+                    gSPSegment(gdl++, 6, gRiderBikes[rider].boneMtx[gGfxFrameIndex]);
+                    if (!(gCheatFlags & CHEAT_INVISIBLE_RIDER)) {
+                        gSPDisplayList(gdl++, gRiderBikes[rider].riderDLHigh);
+                    }
+                } else {
+                    gSPSegment(gdl++, 1, gRiderBikes[rider].riderVtxLow & 0xFFFFFF);
+                    if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                        if (gGame.numPlayers == 1) {
+                            gSPSegment(gdl++, 2, sRiderSkinTextures[rider][gGame.riderSkinSel % 5] & 0xFFFFFF);
+                        } else {
+                            gSPSegment(gdl++, 2, sRiderSkinTextures[rider][view] & 0xFFFFFF);
+                        }
+                    } else {
+                        gSPSegment(gdl++, 2, gRiderBikes[rider].riderTex & 0xFFFFFF);
+                    }
+                    gSPSegment(gdl++, 6, gRiderBikes[rider].boneMtx[gGfxFrameIndex]);
+                    if (!(gCheatFlags & CHEAT_INVISIBLE_RIDER)) {
+                        gSPDisplayList(gdl++, gRiderBikes[rider].riderDLLow);
+                    }
+                }
+                if (gRiderBikes[rider].ponytailModel != 0) {
+                    gPrimBoneMtx = (Mtx *)(gRiderBikes[rider].ponytailMtx + fb * 0xC0);
+                    if (!(gCheatFlags & CHEAT_INVISIBLE_RIDER)) {
+                        if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                            segs = sRiderSkinTextures[rider];
+                            gdl = prim_build_dl(0, gRiderBikes[rider].ponytailModel,
+                                                (gGame.numPlayers == 1) ? segs + gGame.riderSkinSel : segs + view, gdl);
+                        } else {
+                            gdl = prim_build_dl(0, gRiderBikes[rider].ponytailModel, &gRiderBikes[rider], gdl);
+                        }
+                    }
+                }
+            }
+            if (gPodiumMode == 0) {
+                if (gRiders[rider].crashState != 0) {
+                    gEXPopMatrixGroup(gdl++, G_MTX_PROJECTION);
+                    gdl = rider_load_projection(gdl, rider, view, fb, RIDER_MATRIX_BIKE);
+                }
+                if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                    gDPLoadTLUT_pal256(gdl++, gRiderBikes[(rider + gGame.bikeSkinSel) % 6].bikePal);
+                } else {
+                    gDPLoadTLUT_pal256(gdl++, gRiderBikes[rider].bikePal);
+                }
+                for (k = 0; k < 6; k++) {
+                    if (translucent != 1) {
+                        if (k != 5 && k != 2 && lod != RIDER_LOD_LOW) {
+                            gDPSetRenderMode(gdl++, 0x442230, 0);
+                        } else {
+                            gDPSetRenderMode(gdl++, 0x553078, 0);
+                        }
+                        gDPSetCombine(gdl++, 0xFFFFFF, 0xFFFCF279);
+                    } else {
+                        gDPSetRenderMode(gdl++, 0x404A70, 0);
+                        gDPSetCombine(gdl++, 0xFF97FF, 0xFF2CFE7F);
+                    }
+                    if (gDrawFlags & DRAW_BIKES) {
+                        gSPMatrix(gdl++, gRiderBikes[rider].partMtx[gGfxFrameIndex] + k,
+                                  G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+                        if (gGame.flags & GAME_FLAG_RIDER_SELECT) {
+                            gSPSegment(gdl++, 2, gRiderBikes[(rider + gGame.bikeSkinSel) & 1].bikeTex);
+                        } else {
+                            gSPSegment(gdl++, 2, gRiderBikes[rider].bikeTex);
+                        }
+                        if (lod == RIDER_LOD_LOW) {
+                            gSPSegment(gdl++, 2, gRiderBikes[rider].bikeTex);
+                            gSPDisplayList(gdl++, sBikeLowDL);
+                            break;
+                        }
+                        if (lod == RIDER_LOD_HIGH) {
+                            gSPSegment(gdl++, 1, sBikePartModels[k].p4->seg);
+                            gSPDisplayList(gdl++, sBikePartDLs[k].dl4);
+                        } else {
+                            gSPSegment(gdl++, 1, sBikePartModels[k].p0->seg);
+                            gSPDisplayList(gdl++, sBikePartDLs[k].dl0);
+                        }
+                    }
+                }
+            }
+            gEXPopMatrixGroup(gdl++, G_MTX_PROJECTION);
+            gDPPipeSync(gdl++);
+        }
+    }
+    sCurViewport = -1;
     return gdl;
 }
