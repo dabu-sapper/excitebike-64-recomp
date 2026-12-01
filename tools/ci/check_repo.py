@@ -5,9 +5,13 @@
    any file big enough to be a RAM or ROM dump.
 2. Every tracked .toml parses.
 3. Every tracked Python file compiles (most tools read the ROM at import, so they can't be run).
+4. No hook in us.toml is in a function a patch replaces (RECOMP_PATCH in patches/): the runtime calls the patch,
+   never the game's own code the hook is written into, so the hook silently never runs. Excite 3D's side view lost
+   its wide culling that way for ten releases, when patches/tube_far.c came to replace tube_update_view.
 
     py -3 -I tools/ci/check_repo.py
 """
+import re
 import subprocess
 import sys
 import tomllib
@@ -34,8 +38,18 @@ def tracked_files() -> list[str]:
     return [p for p in out.decode().split("\0") if p]
 
 
+def hooks_in_patched_functions() -> list[str]:
+    patched = set()
+    for c in sorted((ROOT / "patches").glob("*.c")):
+        text = c.read_text(encoding="utf-8")
+        patched |= set(re.findall(r"RECOMP_PATCH[^(;{]*?\b(\w+)\s*\(", text))
+    hooks = tomllib.loads((ROOT / "us.toml").read_text(encoding="utf-8")).get("patches", {}).get("hook", [])
+    return [f"us.toml: a hook in {h['func']}, which patches/ replaces, so it never runs: call it from the patch"
+            for h in hooks if h.get("func") in patched]
+
+
 def main() -> int:
-    errors = []
+    errors = hooks_in_patched_functions()
     for rel in tracked_files():
         path = ROOT / rel
         if not path.is_file():  # submodules
