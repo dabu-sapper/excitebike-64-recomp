@@ -1,7 +1,8 @@
 // The settings: RecompFrontend's General, Controls, Graphics, Sound and Mods tabs, with its default bindings. Its own
 // Graphics options carry what a recomp needs: Resolution and MS Anti-Aliasing (high resolution), Framerate
 // (interpolation to the display's rate) and Aspect Ratio and HUD Placement (widescreen). The General tab adds the
-// game's own: Draw Distance (eb::draw_far, src/game/draw_distance.cpp). Its default bindings change in one way: the
+// game's own: Draw Distance (eb::draw_far, src/game/draw_distance.cpp) and Light Glows (eb::glows_smooth, which
+// patches/sun.c asks through eb_glows_smooth at the end of this file). Its default bindings change in one way: the
 // arrow keys steer and move through the menus too.
 
 #include <cstdint>
@@ -10,6 +11,7 @@
 
 #include "recompinput/recompinput.h"
 #include "recompui/config.h"
+#include "recomp.h"
 #include "util/file.h"
 #include "eb.h"
 
@@ -19,6 +21,13 @@ namespace {
     enum class DrawDistance : uint32_t {
         Original,
         Far,
+    };
+
+    constexpr const char* light_glows_id = "light_glows";
+
+    enum class LightGlows : uint32_t {
+        Original,
+        Smooth,
     };
 }
 
@@ -48,6 +57,16 @@ bool eb::draw_far() {
     return std::get<uint32_t>(value) == static_cast<uint32_t>(DrawDistance::Far);
 }
 
+bool eb::glows_smooth() {
+    auto value = recompui::config::get_general_config().get_option_value(light_glows_id);
+    return std::get<uint32_t>(value) == static_cast<uint32_t>(LightGlows::Smooth);
+}
+
+// Light Glows for patches/sun.c's sun_check_occlusion: 1 with Smooth ($v0).
+extern "C" void eb_glows_smooth(uint8_t* rdram, recomp_context* ctx) {
+    ctx->r2 = eb::glows_smooth() ? 1 : 0;
+}
+
 void eb::init_config() {
     set_default_bindings();
     std::filesystem::path app_dir = recompui::file::get_app_folder_path();
@@ -71,6 +90,17 @@ void eb::init_config() {
         "the track's own tables name for where the camera is.",
         {{DrawDistance::Original, "Original"}, {DrawDistance::Far, "Far"}},
         DrawDistance::Far
+    );
+    general.add_enum_option(
+        light_glows_id,
+        "Light Glows",
+        "How the glows round the track's lights come and go as something passes in front of them. "
+        "<recomp-color primary>Smooth</recomp-color>: each glow fades out and back in over a fifth of a second, so "
+        "one hidden for a single frame, behind a light bank's frame or at the top of the screen, only dims. "
+        "<recomp-color primary>Original</recomp-color>: as a console shows them, each glow on or off from one frame "
+        "to the next as much of its light as shows.",
+        {{LightGlows::Original, "Original"}, {LightGlows::Smooth, "Smooth"}},
+        LightGlows::Smooth
     );
     recompui::config::create_controls_tab();
     recompui::config::create_graphics_tab();

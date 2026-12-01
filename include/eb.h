@@ -16,6 +16,9 @@ namespace eb {
     void init_config();
     // Whether the General tab's Draw Distance is Far: the stadium drawn to its far side, unfogged (draw_distance.cpp).
     bool draw_far();
+    // Whether the General tab's Light Glows is Smooth: each light's glow fades toward how much of it shows
+    // (patches/sun.c).
+    bool glows_smooth();
 
     // The game image, unpacked into RDRAM as the boot loader does (boot.cpp), before the game's entry runs.
     void unpack_game(uint8_t* rdram);

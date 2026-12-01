@@ -12,10 +12,10 @@
 // game's put back after them; and a rectangle glow is RT64's gEXTextureRectangle, whose coordinates are signed 16
 // bits, at the same place and size. With no margin (Original, a window no wider than 4:3) all three are the game's own.
 //
-// How much of a light shows is read from the Z buffer round it after the frame (sun_check_occlusion, left as it is),
-// which RT64 copies back at the 4:3 frame's size: for a light out in the window's side it samples the frame's edge
-// column at the light's rows, as the game already did for one within its 50 pixels, so a hill at the edge hides the
-// lights behind it there too.
+// How much of a light shows is read from the Z buffer round it after the frame (sun_check_occlusion, copied here as it
+// is but for the Light Glows option at the end of this file), which RT64 copies back at the 4:3 frame's size: for a
+// light out in the window's side it samples the frame's edge column at the light's rows, as the game already did for
+// one within its 50 pixels, so a hill at the edge hides the lights behind it there too.
 
 #include "patches.h"
 
@@ -300,4 +300,110 @@ RECOMP_PATCH Gfx *sun_draw_flare(Gfx *gdl, u8 *dyn, s32 fb) {
     gDPSetTexturePersp(gdl++, G_TP_PERSP);
     gSPMatrix(gdl++, dyn, G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
     return gdl;
+}
+
+// Light Glows (the General tab's, src/game/config.cpp): how much of each light's glow shows. The game reads it from an
+// 8x8 patch of the Z buffer round the light after each frame, and a light whose patch is all behind something for a
+// frame (a truss's bars, the bank's own frame at an angle, a light near the top of the screen sampling the screen's top
+// row) loses its whole glow for that frame and gets it back on the next: a glow that pops off and on. With Smooth, the
+// level the glow is drawn at (visible, -1 none to 5 all) steps one level a frame toward the level the Z buffer reads, so
+// a glow fades out over a fifth of a second (six frames at the race's 30) and a frame's drop barely dims it. The
+// level a light kept goes with the track's list of lights (sSunList), and a light off the screen starts again from
+// none. With Original the check is the game's as it is.
+
+#define SMOOTH_FLARES 32 // more than any track's lights; one past them is drawn as Original
+
+s32 eb_glows_smooth(void);
+s32 zbuffer_decode(s32 x);
+#define gZBuffer (*(u16 **)0x800C331C)
+
+static FlareList *sSmoothList;
+static s8 sSmoothLevel[SMOOTH_FLARES];
+
+RECOMP_PATCH void sun_check_occlusion(s32 unused) {
+    s32 i, row, col;
+    s32 x, y, minDepth, z, visibleCount, samples;
+    s32 viewX, viewY, viewW, viewH;
+    s32 smooth;
+    Flare *flare;
+    u16 *zpix;
+
+    if (sSunList == NULL) {
+        return;
+    }
+    // The game's osInvalDCache(0, 0x400000) here has nothing to do in the recomp, whose RDRAM has no cache.
+    smooth = eb_glows_smooth();
+    if (sSmoothList != sSunList) {
+        sSmoothList = sSunList;
+        for (i = 0; i < SMOOTH_FLARES; i++) {
+            sSmoothLevel[i] = -1;
+        }
+    }
+    viewW = gViewRects[0][0].w;
+    viewH = gViewRects[0][0].h;
+    viewX = gViewRects[0][0].x;
+    viewY = gViewRects[0][0].y;
+    for (i = 0; i < sSunList->count; i++) {
+        flare = &sSunList->e[i];
+        flare->visible = -1;
+        if (!(flare->flags & FLARE_ON_SCREEN)) {
+            flare->flags &= ~FLARE_SAMPLED;
+            if (i < SMOOTH_FLARES) {
+                sSmoothLevel[i] = -1;
+            }
+            continue;
+        }
+        samples = 0;
+        visibleCount = 0;
+        x = flare->sx - 4;
+        y = flare->sy - 4;
+        minDepth = flare->sz - 0x19;
+        for (row = 0; row < 8; row++) {
+            if (y < viewY) {
+                y = viewY;
+            }
+            if (y >= viewY + viewH) {
+                y = viewY + viewH - 1;
+            }
+            for (col = 0; col < 8; col++) {
+                if (x < viewX) {
+                    x = viewX;
+                }
+                if (x >= viewX + viewW) {
+                    x = viewX + viewW - 1;
+                }
+                zpix = &gZBuffer[y * gScreenWidth + x];
+                z = zbuffer_decode(*zpix);
+                if (z > 0x7FFF) {
+                    z = 0x7FFF;
+                }
+                if (z >= minDepth) {
+                    visibleCount++;
+                }
+                samples++;
+                x++;
+            }
+            x -= 8;
+            y++;
+        }
+        if (samples != 0) {
+            visibleCount = visibleCount * 7 / samples;
+        }
+        visibleCount--;
+        if (visibleCount > 5) {
+            visibleCount = 5;
+        }
+        if (smooth && i < SMOOTH_FLARES) {
+            if (sSmoothLevel[i] < visibleCount) {
+                sSmoothLevel[i]++;
+            } else if (sSmoothLevel[i] > visibleCount) {
+                sSmoothLevel[i]--;
+            }
+            visibleCount = sSmoothLevel[i];
+        } else if (i < SMOOTH_FLARES) {
+            sSmoothLevel[i] = visibleCount;
+        }
+        flare->visible = visibleCount;
+        flare->flags |= FLARE_SAMPLED;
+    }
 }
