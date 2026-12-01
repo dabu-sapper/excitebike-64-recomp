@@ -1,1 +1,0 @@
-- Races present smoothly again: since v0.1.27 the drawing that keeps the brick and concrete walls free of their hatch was worked out again at every frame shown, not once a game frame, which cost a race a few frames a second and stutters at 60 Hz (#60)
