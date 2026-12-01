@@ -45,10 +45,10 @@
 // rectangle takes negative corners), the scissor cutting it there: the same size each frame, so RT64 pairs it and
 // slides it off the top; and the first strip's top repeat gets one more above it, wholly past the top, so the strip
 // the pitch takes off the top (or brings on) in a game frame still has its pair and slides across the screen's top
-// rows, which the strip under it reaches only at the frame's end. So, at the screen's bottom, a strip the view's clip
-// cuts there is drawn whole below it: cut, a different size each frame, it was paired only by the move of the strip
-// above it, and with RT64 meeting a rect only with one whose texels go on from its own it was left where the game put
-// it, a band of the bottom rows undrawn in the frames between. For all this the commands go to the buffer in every
+// rows, which the strip under it reaches only at the frame's end. So, where the view's clip reaches the screen's
+// bottom, a strip it cuts there is drawn whole below it: cut, a different size each frame, it was paired only by the
+// move of the strip above it, and with RT64 meeting a rect only with one whose texels go on from its own it was left
+// where the game put it, a band of the bottom rows undrawn in the frames between. For all this the commands go to the buffer in every
 // window, whatever its shape.
 
 #include <cmath>
@@ -77,6 +77,7 @@ constexpr uint32_t EB_SKY_SCROLL_Y = 0x800E9850;           // sSkyScrollY[4]
 constexpr uint32_t EB_SKY_SCALE_X = 0x800E9860;            // sSkyScaleX[4]
 constexpr uint32_t EB_SKY_SCALE_Y = 0x800E9870;            // sSkyScaleY[4]
 constexpr uint32_t EB_VIEW_RECTS = 0x800E2038;             // gViewRects[4][4]: x, y, w, h each
+constexpr uint32_t EB_SKY_CLIP_HEIGHT = 0x800E9880;        // sSkyClipHeight[4]
 
 // Four buffers in turn past src/game/menu_logo.cpp's (0x80C40000, four of 0x1000), since the renderer may read a list
 // a frame or more after the game sends it, and the game keeps two lists. One holds two views' sky with room to spare.
@@ -304,8 +305,8 @@ extern "C" void eb_sky_end(uint8_t* rdram, uint32_t gdl) {
         int32_t s = (int32_t)(st >> 16), t = (int32_t)(st & 0xFFFF);
         const int32_t ds = (int16_t)(steps >> 16), dt = (int16_t)(steps & 0xFFFF);
         // Where sky_draw_strip placed the strip and its repeats: the strip at y0 + yoff, as it computes them, and a
-        // repeat a strip's height (tileH, with a row's overlap below) on from it for each. A rectangle cut by the view's
-        // top was placed that height above its bottom.
+        // repeat a strip's height (tileH, with a row's overlap below) on from it for each. A rectangle cut by the
+        // view's top was placed that height above its bottom.
         const uint32_t vr = EB_VIEW_RECTS + (uint32_t)(views - 1) * 64 + (uint32_t)view * 16;
         const int32_t y0 = (int32_t)rd(rdram, vr + 4), view_h = (int32_t)rd(rdram, vr + 12);
         const int32_t scroll_y = (int32_t)rd(rdram, EB_SKY_SCROLL_Y + (uint32_t)view * 4);
@@ -321,17 +322,19 @@ extern "C" void eb_sky_end(uint8_t* rdram, uint32_t gdl) {
             const int32_t repeat = (int32_t)std::floor(float(placed - strip_y) / float(tile_h) + 0.5f);
             // Its own palette (above), 16 in turn: the strip's place in the image and the repeats on from it.
             palette = (uint32_t)(row / 8 + repeat) & 15;
-            // Drawn whole above the screen's top, with the texture coordinate it has there (v 0; sky_strip_rect moves it
-            // on by the rows it cuts off, which this checks).
+            // Drawn whole above the screen's top, with the texture coordinate it has there (v 0; sky_strip_rect moves
+            // it on by the rows it cuts off, which this checks).
             if (cut && y0 == 0 && placed < 0 && t == (((dt * (y0 - placed)) >> 5) & 0xFFFF)) {
                 uly = placed * 4;
                 t = 0;
             }
             // The first strip's top repeat, at or past the screen's top, gets one more above it (above).
             above = row == 0 && y0 == 0 && uly <= 0 && t == 0;
-            // Drawn whole below the screen's bottom where the view's clip cuts it there (its texture coordinate is the
-            // top's, which the cut leaves).
-            if (!cut && uly / 4 > y0 && lry / 4 - uly / 4 < tile_h + 1 && lry / 4 >= height) {
+            // Drawn whole below the screen's bottom where the view's clip, at the screen's bottom, cuts it (its
+            // texture coordinate is the top's, which the cut leaves). sky_strip_rect ends it a row above the clip.
+            const int32_t clip = (int32_t)rd(rdram, EB_SKY_CLIP_HEIGHT + (uint32_t)view * 4);
+            const bool short_ = lry / 4 - uly / 4 < tile_h + 1;
+            if (!cut && short_ && uly / 4 > y0 && y0 + clip >= height && lry / 4 >= y0 + clip - 1) {
                 lry = uly + (tile_h + 1) * 4;
             }
         }
