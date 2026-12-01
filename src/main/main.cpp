@@ -2,6 +2,7 @@
 // render context. The natives the patches call are recomp_api.cpp, the settings config.cpp.
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cassert>
 #include <vector>
@@ -614,7 +615,7 @@ int main(int argc, char** argv) {
     ultramodern::renderer::callbacks_t renderer_callbacks{
         .create_render_context = [](uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode) {
             recompui::renderer::set_render_to_ram(true);
-            recompui::renderer::set_render_to_ram_late(true);
+            recompui::renderer::set_render_to_ram_late(std::getenv("EB_RAM_SYNC") == nullptr); // DEBUG
             recompui::renderer::set_render_to_ram_late_depth_only(true);
             return recompui::renderer::create_render_context(rdram, window_handle, ultramodern::renderer::PresentationMode::SkipBuffering, developer_mode);
         },

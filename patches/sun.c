@@ -60,6 +60,7 @@ RECOMP_PATCH void sun_update_screen_pos(s32 dyn, s32 view, s32 fb) {
     u32 flags;
     s32 margin;
 
+    { extern s32 eb_dbg_frame; eb_dbg_frame++; }
     if (sSunList != NULL) {
         margin = eb_view_margin(view);
         for (i = 0; i < sSunList->count; i++) {
@@ -300,4 +301,91 @@ RECOMP_PATCH Gfx *sun_draw_flare(Gfx *gdl, u8 *dyn, s32 fb) {
     gDPSetTexturePersp(gdl++, G_TP_PERSP);
     gSPMatrix(gdl++, dyn, G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
     return gdl;
+}
+
+// DEBUG (not for commit): sun_check_occlusion as the decomp has it, logging each sample to the host.
+#define gZBufferPtr (*(u16 **)0x800C331C)
+s32 zbuffer_decode(s32 x);
+void eb_flare_log(s32 kind, s32 a, s32 b, s32 c);
+s32 eb_dbg_frame;
+
+RECOMP_PATCH void sun_check_occlusion(s32 fb) {
+    s32 i, row, col;
+    s32 x, y, minDepth, z, visibleCount, samples, zmin, zmax;
+    s32 viewX, viewY, viewW, viewH;
+    Flare *flare;
+    u16 *zpix;
+    u32 packed[2];
+
+    if (sSunList == NULL) {
+        return;
+    }
+    viewW = gViewRects[0][0].w;
+    viewH = gViewRects[0][0].h;
+    viewX = gViewRects[0][0].x;
+    viewY = gViewRects[0][0].y;
+    eb_flare_log(0, eb_dbg_frame, fb, sSunList->count);
+    for (i = 0; i < sSunList->count; i++) {
+        flare = &sSunList->e[i];
+        flare->visible = -1;
+        if (!(flare->flags & FLARE_ON_SCREEN)) {
+            flare->flags &= ~FLARE_SAMPLED;
+            continue;
+        }
+        samples = 0;
+        visibleCount = 0;
+        zmin = 0x7FFFFFFF;
+        zmax = -1;
+        x = flare->sx - 4;
+        y = flare->sy - 4;
+        minDepth = flare->sz - 0x19;
+        for (row = 0; row < 8; row++) {
+            if (y < viewY) {
+                y = viewY;
+            }
+            if (y >= viewY + viewH) {
+                y = viewY + viewH - 1;
+            }
+            packed[0] = packed[1] = 0;
+            for (col = 0; col < 8; col++) {
+                s32 d;
+                if (x < viewX) {
+                    x = viewX;
+                }
+                if (x >= viewX + viewW) {
+                    x = viewX + viewW - 1;
+                }
+                zpix = &gZBufferPtr[y * gScreenWidth + x];
+                z = zbuffer_decode(*zpix);
+                if (z > 0x7FFF) {
+                    z = 0x7FFF;
+                }
+                if (z >= minDepth) {
+                    visibleCount++;
+                }
+                if (z < zmin) zmin = z;
+                if (z > zmax) zmax = z;
+                d = (z - flare->sz) / 4;
+                if (d < -128) d = -128;
+                if (d > 127) d = 127;
+                packed[col >> 2] |= (u32)(d & 0xFF) << ((col & 3) * 8);
+                samples++;
+                x++;
+            }
+            eb_flare_log(2, i | (row << 8), packed[0], packed[1]);
+            x -= 8;
+            y++;
+        }
+        eb_flare_log(1, i | (visibleCount << 8), (flare->sx << 16) | (flare->sy & 0xFFFF), flare->sz);
+        eb_flare_log(3, i, zmin, zmax);
+        if (samples != 0) {
+            visibleCount = visibleCount * 7 / samples;
+        }
+        visibleCount--;
+        if (visibleCount > 5) {
+            visibleCount = 5;
+        }
+        flare->visible = visibleCount;
+        flare->flags |= FLARE_SAMPLED;
+    }
 }
