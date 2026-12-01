@@ -48,8 +48,8 @@
 // rows, which the strip under it reaches only at the frame's end. So, where the view's clip reaches the screen's
 // bottom, a strip it cuts there is drawn whole below it: cut, a different size each frame, it was paired only by the
 // move of the strip above it, and with RT64 meeting a rect only with one whose texels go on from its own it was left
-// where the game put it, a band of the bottom rows undrawn in the frames between. For all this the commands go to the buffer in every
-// window, whatever its shape.
+// where the game put it, a band of the bottom rows undrawn in the frames between. For all this the commands go to the
+// buffer in every window, whatever its shape.
 
 #include <cmath>
 #include <cstdint>
