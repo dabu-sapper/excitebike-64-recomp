@@ -1,0 +1,1 @@
+- At high refresh rates (120 Hz and up), the other riders and the place arrows over them move smoothly. In the frames drawn between the game's own, a rider in the distance could be drawn where another rider was, merged with one, or not drawn at all, so the riders and their arrows jittered. Each rider now moves from where it was to where it is (#65)
