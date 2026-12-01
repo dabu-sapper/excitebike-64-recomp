@@ -54,8 +54,9 @@
 // Excite 3D's side view culls no other way: tube_cull_sections marks visible only the sections whose middle is within
 // 3.75 m before and 1.25 m after the rider's section's middle along the track, a strip the 4:3 frame's sides end on. Past
 // them, at the wide picture's sides, the stands, the wall, the grass and the track went as a section left the strip,
-// and the sky's clear showed in their place. So eb_excite3d_cull (us.toml's hook in tube_update_view) marks visible as
-// well every section with a part within the widened view's sides, and the objects on them follow.
+// and the sky's clear showed in their place. So eb_excite3d_cull (called by patches/tube_far.c's tube_update_view,
+// after tube_cull_sections) marks visible as well every section with a part within the widened view's sides, and the
+// objects on them follow.
 
 #include <algorithm>
 #include <cmath>
@@ -311,15 +312,17 @@ extern "C" void eb_desert_cull_scale(uint8_t* rdram, recomp_context* ctx) {
     ctx->r2 = (int32_t)std::lround(eb_cull_scale(rdram) * 1024.0f);
 }
 
-// Excite 3D's side view (above): us.toml's hook in tube_update_view, after tube_cull_sections and before the sections'
-// bits are copied to their objects, with `view` in $s0. A section is marked visible too when part of its box (its own,
-// and sSectionBounds', grown to hold its objects) lies within the side planes of the view widened by eb_cull_scale,
-// with a tenth more. None is taken out, so what the game draws stays drawn. Each plane passes through the camera and
-// is 0.40 of the depth across (a 33-degree field of view at 4:3). The camera looks down at the track (gCamPitch), so a
-// point's depth is its distance ahead times the pitch's cosine plus how far below the camera it is times its sine, and
-// the sections have no height, so 30 m below is allowed for, the track's lowest ground under the rider and more. A
-// section is left out only when its four corners are all past the same side, or all behind that depth.
-extern "C" void eb_excite3d_cull(uint8_t* rdram, int32_t view) {
+// Excite 3D's side view (above): called by patches/tube_far.c's tube_update_view after tube_cull_sections and before
+// the sections' bits are copied to their objects, with the view in $a0. A section is marked visible too when part of
+// its box (its own, and sSectionBounds', grown to hold its objects) lies within the side planes of the view widened by
+// eb_cull_scale, with a tenth more. None is taken out, so what the game draws stays drawn. Each plane passes through
+// the camera and is 0.40 of the depth across (a 33-degree field of view at 4:3). The camera looks down at the track
+// (gCamPitch), so a point's depth is its distance ahead times the pitch's cosine plus how far below the camera it is
+// times its sine, and the sections have no height, so 30 m below is allowed for, the track's lowest ground under the
+// rider and more. A section is left out only when its four corners are all past the same side, or all behind that
+// depth.
+extern "C" void eb_excite3d_cull(uint8_t* rdram, recomp_context* ctx) {
+    const int32_t view = (int32_t)ctx->r4;
     if (view < 0 || view >= 4 || MEM_W(0, cur_track) != (int32_t)(tracks + track_excite_3d * 0xA0) ||
         MEM_H(0x5AA, riders) != cam_mode_side_view) {
         return;

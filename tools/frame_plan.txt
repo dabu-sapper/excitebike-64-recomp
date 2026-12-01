@@ -2,12 +2,13 @@
 # a 4:3 and a 32:9 window while the build dumps its frames, the three dumps then checked against each other by machine.
 # A check fails only what a plan plays, so a scene a player reports a fault in that this doesn't reach is added here by
 # the work that fixes it.
-# Each line is a step at seconds since the program started: `key <name>` presses and releases a key in the window,
-# `down <name>` and `up <name>` hold and release one, `shot <name>` captures the window, `poke <addr> <value>` writes a
-# 32-bit word of RDRAM, and `until <addr> <mask> <value> <timeout s> [key]` waits until the word at addr anded with
-# mask is value, pressing key every 1.5 s meanwhile if it isn't yet; the later steps move on by its wait, so the three
-# runs keep step with the game, not the clock, and an until unmet by its timeout fails the run. Addresses are the USA
-# Rev 1 ROM's (syms/). Keys are the keyboard's defaults: Enter Start, Space A, Shift B, the arrows the stick.
+# Each line is a step at seconds since the program started: `key <name>` presses and releases a key in the window, `down
+# <name>` and `up <name>` hold and release one, `shot <name>` captures the window, `poke <addr> <value>` writes a 32-bit
+# word of RDRAM, `or <addr> <value>` sets bits in one, and `until <addr> <mask> <value> <timeout s> [key]` waits until
+# the word at addr anded with mask is value, pressing key every 1.5 s meanwhile if it isn't yet; the later steps move on
+# by its wait, so the three runs keep step with the game, not the clock, and an until unmet by its timeout fails the
+# run. Addresses are the USA Rev 1 ROM's (syms/). Keys are the keyboard's defaults: Enter Start, Space A, Shift B, the
+# arrows the stick.
 # The screen shown is the word at 0x800F5164, a Screen of the table at 0x800CDF7C, 0x2C bytes each: the main menu
 # 0x800CE0DC, Options 0x800CE058, Special Tracks 0x800CE0B0, Rider Select 0x800CE108, the title 0x800CE1E4. The game
 # state is the word at 0x800C3308: 0x800C32B4 a race, 0x800C3298 the menus. gGame is at 0x800F0710: its main menu
@@ -40,11 +41,12 @@
 # first round's tracks till A ends it, has dark boxes that cross the view's right side, so rows read black to 11 pixels
 # out at 16:9 (7 at 32:9) with the stands lit past them, from its wipe in to its fade out (1.08 s at 16:9); its fade to
 # black covers the whole window, and the race's wipe in after the intro is checked.
-# Three steps go past what keys can do in a few seconds. Excite 3D, unlocked (its section says how). A race's end: the
-# computer drives the player's bike home over one lap, the word at 0x800E4848 written as 0x01000000 (gRiders[0].isCpu,
-# which the game sets itself as a player finishes, and the three bytes after it cleared) and the event's laps, the high
-# half of 0x800F0F68, as 1 beside its 6 riders, both once the race is under way (the event's state at 0x800F0F48 is
-# 5), since its start sets the laps; the finish then waits for A. And the credits, left by Start after 17 s.
+# Four steps go past what keys can do in a few seconds. Excite 3D and Canyon Chasm, unlocked (their sections say how). A
+# race's end: the computer drives the player's bike home over one lap, the word at 0x800E4848 written as 0x01000000
+# (gRiders[0].isCpu, which the game sets itself as a player finishes, and the three bytes after it cleared) and the
+# event's laps, the high half of 0x800F0F68, as 1 beside its 6 riders, both once the race is under way (the event's
+# state at 0x800F0F48 is 5), since its start sets the laps; the finish then waits for A. And the credits, left by Start
+# after 17 s.
 
 # The boot: the Left Field logo, the Controller Paks' notice (left by Start), the legal screen, the title over its
 # attract race, and the main menu held 30 s: its sponsor logos come in 7-10 s after it shows and cross it diagonally,
@@ -254,60 +256,93 @@
 215 checked middle
 216.5 shot 36_excite3d_main_menu
 
+# Exhibition on Canyon Chasm with Draw Distance Far, the default: the save's cups won and difficulty reached written
+# (gSaveData_12's +0x2BF, 0x800F255C's low byte, and +0x2C0, 0x800F2560's high one, by `or`, which sets bits in a word
+# and keeps the rest), Canyon Chasm's item on the track list unlocked (SCREEN_ITEM_LOCKED cleared from it, 0x800CDDD8:
+# 16 bytes a track from Kyoto's at 0x800CDD78), the list's cursor (0x800F0720) turned to it, and the start: the
+# canyon's far cliffs out to Far's clip, fading into the haze, not standing out as flat shapes in the fog's colour.
+217 or 0x800F255C 0xF
+217 or 0x800F2560 0x03000000
+217 poke 0x800CDDD8 0x00400000
+217.5 until 0x800F0714 0xFFFFFFFF 0x1 10 Up
+218.5 until 0x800F09F8 0xFFFFFFFF 0x5 10 Space
+220 until 0x800F5164 0xFFFFFFFF 0x800CE134 10 Space
+221.5 until 0x800F0720 0xFFFFFFFF 0x5 12 Right
+223 until 0x800F0720 0xFFFFFFFF 0x6 10 Down
+224.5 key Space
+226 until 0x800F5164 0xFFFFFFFF 0x800CE108 10 Space
+226 unchecked middle
+226 until 0x800C3308 0xFFFFFFFF 0x800C32B4 30 Space
+226 until 0x800E4098 0xFFFFFFFF 0x1 30
+227.5 until 0x800F0710 0x80 0x0 15 Space
+229.5 shot 37_canyon_start
+229.5 until 0x800F0F48 0xFFFFFFFF 0x5 30 Space
+230 down Space
+234 shot 37_canyon
+234 up Space
+234.5 until 0x800E40B0 0xFFFFFFFF 0x1 10 Enter
+236 until 0x800E4108 0xFFFFFFFF 0x3 10 Down
+236.5 until 0x800E40B0 0xFFFFFFFF 0x4 10 Space
+237 until 0x800E4108 0xFFFFFFFF 0x0 10 Up
+237.5 until 0x800E4098 0xFFFFFFFF 0x6 10 Space
+237.5 until 0x800F5164 0xFFFFFFFF 0x800CE0DC 30
+237.5 checked middle
+239 shot 37_canyon_main_menu
+
 # Options: Controller Settings, the Records turned a page, and the credits, a race on The Gravel Pit under them.
-216.5 until 0x800F0714 0xFFFFFFFF 0x4 10 Down
-217.5 until 0x800F5164 0xFFFFFFFF 0x800CE058 10 Space
-219 shot 37_options
-219 until 0x800F0B58 0xFFFF0000 0x30000 10 Down
-220 until 0x800F0B58 0xFFFF0000 0x40000 10 Right
-221 until 0x800F5164 0xFFFFFFFF 0x800CE268 10 Space
-222.5 shot 38_controller_settings
-222.5 until 0x800F5164 0xFFFFFFFF 0x800CE058 10 Shift
-224 until 0x800F0B58 0xFFFF0000 0x60000 10 Down
-225 until 0x800F0B58 0xFFFF0000 0x50000 10 Left
-226 until 0x800F5164 0xFFFFFFFF 0x800CE23C 10 Space
-228 shot 39_records
-228 key Right
-230 shot 40_records_page
-230 until 0x800F5164 0xFFFFFFFF 0x800CE058 10 Shift
-231.5 until 0x800F0B58 0xFFFF0000 0x60000 10 Right
-232.5 until 0x800C3308 0xFFFFFFFF 0x800C32B4 30 Space
-232.5 unchecked middle,black
-240.5 shot 41_credits
-248.5 shot 42_credits2
-249.5 until 0x800F5164 0xFFFFFFFF 0x800CE058 30 Enter
-249.5 checked middle,black
-251 shot 43_options_back
-251 key Shift
+239 until 0x800F0714 0xFFFFFFFF 0x4 10 Down
+240 until 0x800F5164 0xFFFFFFFF 0x800CE058 10 Space
+241.5 shot 38_options
+241.5 until 0x800F0B58 0xFFFF0000 0x30000 10 Down
+242.5 until 0x800F0B58 0xFFFF0000 0x40000 10 Right
+243.5 until 0x800F5164 0xFFFFFFFF 0x800CE268 10 Space
+245 shot 39_controller_settings
+245 until 0x800F5164 0xFFFFFFFF 0x800CE058 10 Shift
+246.5 until 0x800F0B58 0xFFFF0000 0x60000 10 Down
+247.5 until 0x800F0B58 0xFFFF0000 0x50000 10 Left
+248.5 until 0x800F5164 0xFFFFFFFF 0x800CE23C 10 Space
+250.5 shot 40_records
+250.5 key Right
+252.5 shot 41_records_page
+252.5 until 0x800F5164 0xFFFFFFFF 0x800CE058 10 Shift
+254 until 0x800F0B58 0xFFFF0000 0x60000 10 Right
+255 until 0x800C3308 0xFFFFFFFF 0x800C32B4 30 Space
+255 unchecked middle,black
+263 shot 42_credits
+271 shot 43_credits2
+272 until 0x800F5164 0xFFFFFFFF 0x800CE058 30 Enter
+272 checked middle,black
+273.5 shot 44_options_back
+273.5 key Shift
 
 # Custom Tracks: Go To Editor, its Edit menu, a straight added, turned and placed, and the track moved.
-251 until 0x800F5164 0xFFFFFFFF 0x800CE0DC 10 Shift
-252.5 until 0x800F0714 0xFFFFFFFF 0x5 10 Down
-253.5 key Space
-255 shot 44_custom
-255 key Down
-256 until 0x800C3308 0xFFFFFFFF 0x800C32D0 15 Space
-256 unchecked hud,black
-259 shot 45_editor
-259 key Space
-260.5 shot 46_editor_edit
-260.5 key Space
-262.5 shot 47_editor_straight
-264.5 key Right
-266 key Right
-267.5 shot 48_editor_turned
-268 key Space
-270 shot 49_editor_placed
-270 key Shift
-272 shot 50_editor_back
-272 until 0x800CF4E0 0x0000FFFF 0x4 10 Down
-273 shot 51_editor_move_cursor
-273 key Space
-275 shot 52_editor_move_track
-276 down Right
-279 up Right
-279 shot 53_editor_moved
-280 key Space
-282 shot 54_editor_after_move
-291 shot 55_editor_held
-292 end
+273.5 until 0x800F5164 0xFFFFFFFF 0x800CE0DC 10 Shift
+275 until 0x800F0714 0xFFFFFFFF 0x5 10 Down
+276 key Space
+277.5 shot 45_custom
+277.5 key Down
+278.5 until 0x800C3308 0xFFFFFFFF 0x800C32D0 15 Space
+278.5 unchecked hud,black
+281.5 shot 46_editor
+281.5 key Space
+283 shot 47_editor_edit
+283 key Space
+285 shot 48_editor_straight
+287 key Right
+288.5 key Right
+290 shot 49_editor_turned
+290.5 key Space
+292.5 shot 50_editor_placed
+292.5 key Shift
+294.5 shot 51_editor_back
+294.5 until 0x800CF4E0 0x0000FFFF 0x4 10 Down
+295.5 shot 52_editor_move_cursor
+295.5 key Space
+297.5 shot 53_editor_move_track
+298.5 down Right
+301.5 up Right
+301.5 shot 54_editor_moved
+302.5 key Space
+304.5 shot 55_editor_after_move
+313.5 shot 56_editor_held
+314.5 end
