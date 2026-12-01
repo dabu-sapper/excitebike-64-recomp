@@ -18,6 +18,19 @@
 // picture's side while the card's frame and bars went on past it. The game sets the whole screen's scissor again after
 // its players (for the C buttons), and RT64_SCISSOR_INSIDE_FRAMEBUFFER (CMakeLists.txt) keeps a scissor past the
 // framebuffer's sides from stretching what is drawn under it.
+//
+// The card's four bars are ten segments each, all forty one texture (frames[6]) drawn as a texrect of one size, the
+// filled ones in the rating's colour and the rest in dark grey by the primitive colour, which isn't part of a
+// texrect's look to RT64. Between two game frames RT64 pairs each texrect with the frame before's in the same place
+// with the same look, or with none there, the nearest with that look (RT64_INTERPOLATE_RECT_SCROLLS, CMakeLists.txt).
+// As the card slides it moves about 4.7 of the screen's pixels a game frame, more than half the segments' 9 apart, so
+// a segment paired with the next one's place in the frame before, and in the frames between the fills stood still,
+// or slid back, while the card's frame slid on: in a frame dump of a 1920x1080 window at 120 frames a second, the
+// fills' left edge stood 1.9 to 8.9 of the dump's 534 pixels from the bar's left divider as the card moved, 3.6 at
+// rest. So us.toml hooks the bars' loop after each segment's render_draw_image, and eb_stats_card_bar gives its render
+// tile a palette of its own (its index among the forty, of 16): an 8-bit tile's palette is never read, by the RDP or
+// RT64, so what is drawn is the same, but to RT64 a segment now looks like itself alone, and pairs with itself. Two of
+// one palette are 16 segments apart, a bar or two up or down, farther than a segment's size, which RT64 never pairs.
 
 #include <cmath>
 #include <cstdint>
@@ -31,7 +44,8 @@
 
 namespace {
 
-constexpr uint32_t G_DL = 0xDE, G_ENDDL = 0xDF, G_SETSCISSOR = 0xED;
+constexpr uint32_t G_DL = 0xDE, G_ENDDL = 0xDF, G_SETSCISSOR = 0xED, G_SETTILE = 0xF5;
+constexpr uint32_t G_IM_SIZ_4b = 0, G_TX_RENDERTILE = 0;
 
 constexpr gpr EB_SCREEN_WIDTH = (gpr)(int32_t)0x800F1D8C; // gScreenWidth
 
@@ -85,4 +99,20 @@ extern "C" void eb_stats_card_scissor(uint8_t* rdram, uint32_t cmd) {
     // The game's command becomes the call.
     wr(rdram, cmd, G_DL << 24);
     wr(rdram, cmd + 4, buffer & 0x1FFFFFFF);
+}
+
+// After render_draw_image drew one of the card's bar segments, the commands from `start` to `end`, the `index`th of the
+// forty: its render tile's palette (bits 20-23 of G_SETTILE's second word) set to the index, where its texels aren't
+// 4-bit (where a palette is read).
+extern "C" void eb_stats_card_bar(uint8_t* rdram, uint32_t start, uint32_t end, uint32_t index) {
+    if ((start & 7) != 0 || end < start || end - start > 0x400 || index >= 40) {
+        return;
+    }
+    for (uint32_t cmd = start; cmd < end; cmd += 8) {
+        const uint32_t w0 = (uint32_t)MEM_W(0, (gpr)(int32_t)cmd);
+        const uint32_t w1 = (uint32_t)MEM_W(4, (gpr)(int32_t)cmd);
+        if ((w0 >> 24) == G_SETTILE && ((w1 >> 24) & 7) == G_TX_RENDERTILE && ((w0 >> 19) & 3) != G_IM_SIZ_4b) {
+            wr(rdram, cmd + 4, (w1 & ~(0xFu << 20)) | ((index & 0xF) << 20));
+        }
+    }
 }
