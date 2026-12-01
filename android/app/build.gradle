@@ -68,8 +68,14 @@ def generateLauncherIcon = tasks.register('generateLauncherIcon') {
         // Match the artwork's edge rather than allowing a white legacy-icon wrapper.
         def edge = new java.awt.Color(source.getRGB((int)(source.width * 0.1), (int)(source.height * 0.5)), true)
         def background = edge.alpha > 127 ? String.format('#%02X%02X%02X', edge.red, edge.green, edge.blue) : '#8799C5'
+        def valuesFolder = new File(launcherIconRes.get().asFile, 'values')
+        valuesFolder.mkdirs()
+        new File(valuesFolder, 'launcher_icon_colors.xml').text = """<resources>
+    <color name="ic_launcher_background">${background}</color>
+</resources>
+"""
         new File(adaptiveFolder, 'ic_launcher.xml').text = """<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="${background}" />
+    <background android:drawable="@color/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>
 """
