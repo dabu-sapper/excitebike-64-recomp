@@ -52,6 +52,27 @@ def generateLauncherIcon = tasks.register('generateLauncherIcon') {
     doLast {
         def source = javax.imageio.ImageIO.read(launcherIconSource)
         if (source == null) throw new GradleException('Cannot decode launcher icon')
+        // Adaptive icons use a 108dp layer with a nominal 72dp visible viewport.
+        // Keep the artwork at viewport size; the launcher supplies its own mask.
+        def adaptiveFolder = new File(launcherIconRes.get().asFile, 'mipmap-anydpi-v26')
+        adaptiveFolder.mkdirs()
+        def foregroundFolder = new File(launcherIconRes.get().asFile, 'drawable-xxxhdpi')
+        foregroundFolder.mkdirs()
+        def foreground = new java.awt.image.BufferedImage(432, 432, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        def fg = foreground.createGraphics()
+        try {
+            fg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            fg.drawImage(source, 72, 72, 288, 288, null)
+        } finally { fg.dispose() }
+        javax.imageio.ImageIO.write(foreground, 'png', new File(foregroundFolder, 'ic_launcher_foreground.png'))
+        // Match the artwork's edge rather than allowing a white legacy-icon wrapper.
+        def edge = new java.awt.Color(source.getRGB((int)(source.width * 0.1), (int)(source.height * 0.5)), true)
+        def background = edge.alpha > 127 ? String.format('#%02X%02X%02X', edge.red, edge.green, edge.blue) : '#8799C5'
+        new File(adaptiveFolder, 'ic_launcher.xml').text = """<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="${background}" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+"""
         [mdpi:48, hdpi:72, xhdpi:96, xxhdpi:144, xxxhdpi:192].each { density, size ->
             def folder = new File(launcherIconRes.get().asFile, "mipmap-${density}")
             folder.mkdirs()
