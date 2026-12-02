@@ -95,8 +95,8 @@ void eb::init_config() {
         light_glows_id,
         "Light Glows",
         "How the glows round the track's lights come and go as something passes in front of them. "
-        "<recomp-color primary>Smooth</recomp-color>: each glow fades out and back in over a fifth of a second, so "
-        "one hidden for a single frame, behind a light bank's frame or at the top of the screen, only dims. "
+        "<recomp-color primary>Smooth</recomp-color>: each glow fades out over a fifth of a second instead of going "
+        "out at once, so one hidden for a single frame only dims. "
         "<recomp-color primary>Original</recomp-color>: as a console shows them, each glow on or off from one frame "
         "to the next as much of its light as shows.",
         {{LightGlows::Original, "Original"}, {LightGlows::Smooth, "Smooth"}},

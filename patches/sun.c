@@ -305,11 +305,12 @@ RECOMP_PATCH Gfx *sun_draw_flare(Gfx *gdl, u8 *dyn, s32 fb) {
 // Light Glows (the General tab's, src/game/config.cpp): how much of each light's glow shows. The game reads it from an
 // 8x8 patch of the Z buffer round the light after each frame, and a light whose patch is all behind something for a
 // frame (a truss's bars, the bank's own frame at an angle, a light near the top of the screen sampling the screen's top
-// row) loses its whole glow for that frame and gets it back on the next: a glow that pops off and on. With Smooth, the
-// level the glow is drawn at (visible, -1 none to 5 all) steps one level a frame toward the level the Z buffer reads, so
-// a glow fades out over a fifth of a second (six frames at the race's 30) and a frame's drop barely dims it. The
-// level a light kept goes with the track's list of lights (sSunList), and a light off the screen starts again from
-// none. With Original the check is the game's as it is.
+// row) loses its whole glow for that frame and gets it back on the next: a glow that pops off and on, and one whose
+// patch reads hidden every other frame blinks. With Smooth, the level the glow is drawn at (visible, -1 none to 5 all)
+// rises to the level the Z buffer reads at once, as the game's does, but falls only one level a frame, so a glow fades
+// out over a fifth of a second (six frames at the race's 30) and a frame's drop only dims it a level. The level a light
+// kept goes with the track's list of lights (sSunList), and a light off the screen starts again from none. With
+// Original the check is the game's as it is.
 
 #define SMOOTH_FLARES 32 // more than any track's lights; one past them is drawn as Original
 
@@ -394,9 +395,9 @@ RECOMP_PATCH void sun_check_occlusion(s32 unused) {
             visibleCount = 5;
         }
         if (smooth && i < SMOOTH_FLARES) {
-            if (sSmoothLevel[i] < visibleCount) {
-                sSmoothLevel[i]++;
-            } else if (sSmoothLevel[i] > visibleCount) {
+            if (sSmoothLevel[i] <= visibleCount) {
+                sSmoothLevel[i] = visibleCount;
+            } else {
                 sSmoothLevel[i]--;
             }
             visibleCount = sSmoothLevel[i];

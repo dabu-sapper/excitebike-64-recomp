@@ -16,7 +16,7 @@ namespace eb {
     void init_config();
     // Whether the General tab's Draw Distance is Far: the stadium drawn to its far side, unfogged (draw_distance.cpp).
     bool draw_far();
-    // Whether the General tab's Light Glows is Smooth: each light's glow fades toward how much of it shows
+    // Whether the General tab's Light Glows is Smooth: each light's glow fades out instead of going out at once
     // (patches/sun.c).
     bool glows_smooth();
 
