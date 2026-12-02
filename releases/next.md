@@ -1,1 +1,0 @@
-- In a window wider than 4:3, with Aspect Ratio Expand and one player, Rider Select's bio and name plate sit at the window's left edge and its stats card and C-button help at its right, each sliding off its own side as Z opens and closes the bio. At 4:3, or with Aspect Ratio Original, it stays as the game draws it (#113)
