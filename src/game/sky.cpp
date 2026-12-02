@@ -29,6 +29,27 @@
 // game frame, unevenly: eb_sky_end moves each strip's texture by what the two roundings cut off, from the yaw's own
 // low bits, its texture coordinate going back by that many pixels' worth of texels (s, s10.5, runs ds, s5.10, a
 // pixel).
+//
+// And the strips move up and down with the camera's pitch without leaving rows between them. RT64 pairs each strip with
+// the frame before's by its texels and place, and draws the frames between with it between the two. But the first
+// strip is repeated up to the view's top (and the last down to its clip), and a plain sky's strips all have the same
+// texels, so when the pitch took a repeat on or off RT64 paired those strips each with the one a repeat away, slid
+// them the wrong way, and left a band of rows across the sky that the frames between never drew, the terrain and sky
+// of earlier frames showing through: slivers of cliff in the sky, a line across it. And the strip cut by the view's
+// top, a different size each frame, was left unpaired at its cut place while the strip below slid up from the
+// frame before's place, leaving the rows between. So each strip's render tile gets its own palette, which RT64's
+// pairing compares and an 8-bit palettized texture never reads (the RDP reads its palette from all 256 entries): its
+// place in the image, its row / 8, and the repeats counted on from it, up and down, the first's repeats -1, -2 and so
+// on (16 palettes, so neighbours never share one; the game's tile goes back after the sky). And in a view at the
+// screen's top a strip cut by it is drawn whole, from where the game placed it above the screen (an RT64 extended
+// rectangle takes negative corners), the scissor cutting it there: the same size each frame, so RT64 pairs it and
+// slides it off the top; and the first strip's top repeat gets more above it, wholly past the top (SKY_ABOVE), so
+// the strips the pitch takes off the top (or brings on) in a game frame still have their pairs and slide across the
+// screen's top rows, which the strips under them reach only at the frame's end. So, where the view's clip reaches
+// the screen's bottom, a strip it cuts there is drawn whole below it: cut, a different size each frame, it was paired
+// only by the move of the strip above it, and with RT64 meeting a rect only with one whose texels go on from its own
+// it was left where the game put it, a band of the bottom rows undrawn in the frames between. For all this the
+// commands go to the buffer in every window, whatever its shape.
 
 #include <cmath>
 #include <cstdint>
@@ -43,7 +64,7 @@
 namespace {
 
 constexpr uint32_t G_DL = 0xDE, G_DL_NOPUSH = 1, G_TEXRECT = 0xE4, G_RDPHALF_1 = 0xE1, G_RDPHALF_2 = 0xF1;
-constexpr uint32_t G_FILLRECT = 0xF6;
+constexpr uint32_t G_FILLRECT = 0xF6, G_SETTILE = 0xF5;
 constexpr uint32_t G_SC_NON_INTERLACE = 0;
 
 constexpr gpr EB_SCREEN_WIDTH = (gpr)(int32_t)0x800F1D8C;  // gScreenWidth
@@ -52,8 +73,11 @@ constexpr gpr EB_NUM_VIEWS = (gpr)(int32_t)0x800C2ED4;     // gNumViews
 constexpr gpr EB_MIRROR_MODE = (gpr)(int32_t)0x800C2CA4;   // gMirrorMode
 constexpr uint32_t EB_CAM_YAW = 0x800E89A0;                // gCamYaw[4]
 constexpr uint32_t EB_SKY_SCROLL_X = 0x800E9840;           // sSkyScrollX[4]
+constexpr uint32_t EB_SKY_SCROLL_Y = 0x800E9850;           // sSkyScrollY[4]
 constexpr uint32_t EB_SKY_SCALE_X = 0x800E9860;            // sSkyScaleX[4]
+constexpr uint32_t EB_SKY_SCALE_Y = 0x800E9870;            // sSkyScaleY[4]
 constexpr uint32_t EB_VIEW_RECTS = 0x800E2038;             // gViewRects[4][4]: x, y, w, h each
+constexpr uint32_t EB_SKY_CLIP_HEIGHT = 0x800E9880;        // sSkyClipHeight[4]
 
 // Four buffers in turn past src/game/menu_logo.cpp's (0x80C40000, four of 0x1000), since the renderer may read a list
 // a frame or more after the game sends it, and the game keeps two lists. One holds two views' sky with room to spare.
@@ -61,9 +85,14 @@ constexpr uint32_t BUFFER_BASE = 0x80C44000;
 constexpr uint32_t BUFFER_SIZE = 0x4000;
 constexpr uint32_t BUFFER_COUNT = 4;
 
-// The strips sky_draw_strip began: where in the list and for which view. 256 rows in strips of 8, for up to 3 views.
+// The strips sky_draw_strip began: where in the list, the image's row and the view. 256 rows in strips of 8, for up to
+// 3 views.
 constexpr int MAX_STRIPS = 128;
+// The repeats of the first strip drawn wholly past a view's top (eb_sky_end): as many strips as the sky can move in a
+// frame, about 3.5 at the steepest pitch on Hill Climb.
+constexpr int32_t SKY_ABOVE = 5;
 uint32_t g_strip_at[MAX_STRIPS];
+int32_t g_strip_row[MAX_STRIPS];
 int32_t g_strip_view[MAX_STRIPS];
 int g_strips = 0;
 
@@ -90,10 +119,11 @@ extern "C" void eb_sky_begin(uint8_t* rdram, uint32_t gdl, int32_t fill) {
     g_strips = 0;
 }
 
-// At sky_draw_strip's entry, with the view in $a1 and gdl in $a3.
-extern "C" void eb_sky_strip(uint8_t* rdram, int32_t view, uint32_t gdl) {
+// At sky_draw_strip's entry, with the image's row in $a0, the view in $a1 and gdl in $a3.
+extern "C" void eb_sky_strip(uint8_t* rdram, int32_t row, int32_t view, uint32_t gdl) {
     if (g_open && g_strips < MAX_STRIPS) {
         g_strip_at[g_strips] = gdl;
+        g_strip_row[g_strips] = row;
         g_strip_view[g_strips] = view;
         g_strips++;
     }
@@ -188,12 +218,11 @@ extern "C" void eb_sky_end(uint8_t* rdram, uint32_t gdl) {
             first = at;
             at += 16;
         }
-        if (eb::window_wide() <= 1.0f) {
-            return;
-        }
     }
-    // The window's sides, in the screen's pixels: (wide - 1) / 2 screens past the screen's, a pixel further out.
-    const int32_t margin = (int32_t)std::ceil(float(screen) * (eb::window_wide() - 1.0f) * 0.5f) + 1;
+    // The window's sides, in the screen's pixels: (wide - 1) / 2 screens past the screen's, a pixel further out; the
+    // screen's own in a window no wider than 4:3, where the sky still goes to the buffer (above).
+    const bool wide = eb::window_wide() > 1.0f;
+    const int32_t margin = wide ? (int32_t)std::ceil(float(screen) * (eb::window_wide() - 1.0f) * 0.5f) + 1 : 0;
     const int32_t window_left = -margin, window_right = screen + margin;
 
     const uint32_t buffer = BUFFER_BASE + g_next_buffer * BUFFER_SIZE;
@@ -221,6 +250,9 @@ extern "C" void eb_sky_end(uint8_t* rdram, uint32_t gdl) {
     put_cmds(c, 2);
     int strip = -1;
     int32_t fills = 0;
+    // The game's render tile, as it last set it (each strip's texture load sets it).
+    uint32_t tile_w0 = 0, tile_w1 = 0;
+    bool retiled = false;
     for (uint32_t at = start; at < gdl; at += 8) {
         while (strip + 1 < g_strips && g_strip_at[strip + 1] <= at) {
             strip++;
@@ -254,35 +286,90 @@ extern "C" void eb_sky_end(uint8_t* rdram, uint32_t gdl) {
             put(((uint32_t)(ulx & 0xFFFF) << 16) | (uint32_t)uly, ((uint32_t)(lrx & 0xFFFF) << 16) | (uint32_t)lry);
             continue;
         }
+        if (w0 == 0 && w1 == 0) {
+            continue; // a merged rectangle's second (above)
+        }
+        if ((w0 >> 24) == G_SETTILE && ((w1 >> 24) & 7) == 0) {
+            tile_w0 = w0;
+            tile_w1 = w1;
+        }
         const bool rect = (w0 >> 24) == G_TEXRECT && at + 24 <= gdl && (rd(rdram, at + 8) >> 24) == G_RDPHALF_1 &&
                           (rd(rdram, at + 16) >> 24) == G_RDPHALF_2;
         const int32_t view = strip >= 0 ? g_strip_view[strip] : -1;
-        if (!rect || view < 0 || view >= views || !eb::view_widened(rdram, view)) {
+        if (!rect || view < 0 || view >= views) {
             put(w0, w1);
             continue;
         }
         int32_t left, right;
         view_sides(view, left, right);
-        int32_t lrx = (w0 >> 12) & 0xFFF, ulx = (w1 >> 12) & 0xFFF;
-        const int32_t lry = w0 & 0xFFF, uly = w1 & 0xFFF, tile = (w1 >> 24) & 7;
+        int32_t lrx = (w0 >> 12) & 0xFFF, ulx = (w1 >> 12) & 0xFFF, uly = w1 & 0xFFF, lry = w0 & 0xFFF;
+        const int32_t tile = (w1 >> 24) & 7;
         const uint32_t st = rd(rdram, at + 12), steps = rd(rdram, at + 20);
-        int32_t s = (int32_t)(st >> 16);
-        const int32_t ds = (int16_t)(steps >> 16);
+        int32_t s = (int32_t)(st >> 16), t = (int32_t)(st & 0xFFFF);
+        const int32_t ds = (int16_t)(steps >> 16), dt = (int16_t)(steps & 0xFFFF);
+        // Where sky_draw_strip placed the strip and its repeats: the strip at y0 + yoff, as it computes them, and a
+        // repeat a strip's height (tileH, with a row's overlap below) on from it for each. A rectangle cut by the
+        // view's top was placed that height above its bottom.
+        const uint32_t vr = EB_VIEW_RECTS + (uint32_t)(views - 1) * 64 + (uint32_t)view * 16;
+        const int32_t y0 = (int32_t)rd(rdram, vr + 4), view_h = (int32_t)rd(rdram, vr + 12);
+        const int32_t scroll_y = (int32_t)rd(rdram, EB_SKY_SCROLL_Y + (uint32_t)view * 4);
+        const int32_t scale_y = (int32_t)rd(rdram, EB_SKY_SCALE_Y + (uint32_t)view * 4);
+        const int32_t tile_h = scale_y > 0 ? view_h * 4 / scale_y : 0;
+        uint32_t palette = 0;
+        bool above = false; // repeats of the first strip whole above this one, past the screen's top (SKY_ABOVE)
+        if (tile_h > 0 && tile_w0 != 0) {
+            const int32_t row = g_strip_row[strip];
+            const int32_t strip_y = y0 + (row - scroll_y) * (view_h / 2) / scale_y + view_h / 2;
+            const bool cut = uly / 4 <= y0 && lry / 4 - uly / 4 < tile_h + 1;
+            const int32_t placed = cut ? lry / 4 - (tile_h + 1) : uly / 4;
+            const int32_t repeat = (int32_t)std::floor(float(placed - strip_y) / float(tile_h) + 0.5f);
+            // Its own palette (above), 16 in turn: the strip's place in the image and the repeats on from it.
+            palette = (uint32_t)(row / 8 + repeat) & 15;
+            // Drawn whole above the screen's top, with the texture coordinate it has there (v 0; sky_strip_rect moves
+            // it on by the rows it cuts off, which this checks).
+            if (cut && y0 == 0 && placed < 0 && t == (((dt * (y0 - placed)) >> 5) & 0xFFFF)) {
+                uly = placed * 4;
+                t = 0;
+            }
+            // The first strip's top repeat, at or past the screen's top, gets more above it (above).
+            above = row == 0 && y0 == 0 && uly <= 0 && t == 0;
+            // Drawn whole below the screen's bottom where the view's clip, at the screen's bottom, cuts it (its
+            // texture coordinate is the top's, which the cut leaves). sky_strip_rect ends it a row above the clip.
+            const int32_t clip = (int32_t)rd(rdram, EB_SKY_CLIP_HEIGHT + (uint32_t)view * 4);
+            const bool short_ = lry / 4 - uly / 4 < tile_h + 1;
+            if (!cut && short_ && uly / 4 > y0 && y0 + clip >= height && lry / 4 >= y0 + clip - 1) {
+                lry = uly + (tile_h + 1) * 4;
+            }
+        }
         // sky_draw_strip clips a strip's rectangles to the view's sides, and those it repeats to the top and bottom a
         // pixel short of the right one.
-        if (ulx <= left) {
+        const bool widen = wide && eb::view_widened(rdram, view);
+        if (widen && ulx <= left) {
             const int32_t past = ulx - window_left * 4; // in quarter pixels
             // s (s10.5) runs ds (s5.10) a pixel: back by as many, kept within the 256 texels the tile wraps at.
             s = (int32_t)((s - (int64_t)ds * past / 128) & 0x1FFF);
             ulx = window_left * 4;
         }
-        if (lrx >= right - 4) {
+        if (widen && lrx >= right - 4) {
             lrx = window_right * 4;
         }
-        gEXTextureRectangle(c, G_EX_ORIGIN_NONE, G_EX_ORIGIN_NONE, ulx, uly, lrx, lry, tile, s, st & 0xFFFF,
-                            steps >> 16, steps & 0xFFFF);
+        for (int32_t k = above ? SKY_ABOVE : 0; k >= 1; k--) {
+            put(tile_w0, (tile_w1 & ~(0xFU << 20)) | (((palette - k) & 15) << 20));
+            gEXTextureRectangle(c, G_EX_ORIGIN_NONE, G_EX_ORIGIN_NONE, ulx, uly - k * tile_h * 4, lrx,
+                                uly - (k - 1) * tile_h * 4 + 4, tile, s, 0, steps >> 16, steps & 0xFFFF);
+            put_cmds(c, 3);
+        }
+        if (tile_h > 0 && tile_w0 != 0) {
+            put(tile_w0, (tile_w1 & ~(0xFU << 20)) | (palette << 20));
+            retiled = true;
+        }
+        gEXTextureRectangle(c, G_EX_ORIGIN_NONE, G_EX_ORIGIN_NONE, ulx, uly, lrx, lry, tile, s, t, steps >> 16,
+                            steps & 0xFFFF);
         put_cmds(c, 3);
         at += 16;
+    }
+    if (retiled) {
+        put(tile_w0, tile_w1);
     }
     gEXPopScissor(c);
     put_cmds(c, 1);
