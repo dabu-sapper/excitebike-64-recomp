@@ -8,3 +8,4 @@ eb_view_margin = 0x8F00000C;
 eb_desert_cull_scale = 0x8F000010;
 eb_draw_far = 0x8F000014;
 eb_excite3d_cull = 0x8F000018;
+eb_glows_smooth = 0x8F00001C;

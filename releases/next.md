@@ -1,0 +1,1 @@
+- In the stadiums, the lights' glows fade out over a fifth of a second as something passes in front of them, instead of popping off, and a glow hidden for a single frame only dims instead of blinking. Light Glows on the General tab sets it, its Original as a console shows them (#107)
