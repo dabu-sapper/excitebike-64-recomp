@@ -88,6 +88,9 @@ constexpr uint32_t EB_SPLIT_VERTICAL = 0x800C2CC8;  // gSplitVertical
 constexpr uint32_t EB_GAME_FLAGS = 0x800F0710;      // gGame.flags: GAME_FLAG_PLAYER_READY(0) is 0x400
 constexpr uint32_t EB_PLAYER_READY = 0x400;
 constexpr uint32_t EB_NUM_PLAYERS = 0x800F074C;     // gGame.numPlayers (+0x3C)
+constexpr uint32_t EB_GAME_FRAMES = 0x800F0AA0;     // gGame.frames (+0x390): Img, 8 bytes each, its width (in 8s) first
+constexpr uint32_t EB_RIDER_SELECT_ANIM = 0x800F0B18;  // gGame.riderSelectAnim[0] (+0x408)
+constexpr uint32_t EB_RIDER_SELECT_STATE = 0x800F0B1C; // gGame.riderSelectState[0] (+0x40C): 1 opening, 2 shown, 3 closing
 
 // The screen's width and middle, set each frame, and the zones below in its pixels: Mario Golf's at 320 wide, scaled.
 int SCREEN_WIDTH = 512;
@@ -341,26 +344,27 @@ uint32_t intro_origin(const Box& box, Cmd& cmd) {
     return G_EX_ORIGIN_NONE;
 }
 
-// Rider Select's one player (eb_rider_select_begin), placed by the game's layout of it too. Left of `split` lie the bio's
-// panels, the name plate with its arrows and the rider's name, the bio's lines (the right-aligned ones end 270 pixels in,
-// at 512) and the trick's buttons: placed from the left side. Right of it lie the stats card with its labels and bars
-// (from 378 in, and further as it slides) and, above `top`, the C buttons with their lines and "Hold Z Button for rider
-// bio" (from 320 in): placed from the right side. Once the player is ready the game draws only the rider's name and
-// "Press the A Button to Continue", centred: those stay in the middle, and the C buttons go on at the right.
+// Rider Select's one player (eb_rider_select_begin), placed by the game's layout of it too. The stats card, its labels
+// and its bars lie in the card's box, from its top left corner (card_x, card_y) as shell_draw_screen places it, which
+// slides right as the bio opens; the C buttons, their lines and "Hold Z Button for rider bio" lie right of `split` and
+// above `top`: both placed from the right side. The rest lies at the left: the bio's panels, the name plate with its
+// arrows and the rider's name, the bio's lines and the trick's buttons, placed from the left side. At 512x240 the card's
+// frame starts 289 pixels in at rest, so near the bio's lines (whose right-aligned ones end at 270) that only its box
+// tells them apart. Once the player is ready the game draws only the rider's name and "Press the A Button to Continue",
+// centred, which stay in the middle, and the C buttons, which go on at the right.
 struct RiderSelect {
     bool on = false;
     bool ready = false;
     float split = 0, top = 0;
+    float card_x = 0, card_y = 0;
 } g_rider;
 
 uint32_t rider_origin(const Box& box) {
-    if (box.x0 >= g_rider.split && box.y1 <= g_rider.top) {
+    if ((box.x0 >= g_rider.split && box.y1 <= g_rider.top) ||
+        (box.x0 >= g_rider.card_x - 1.0f && box.y0 >= g_rider.card_y - 1.0f)) {
         return G_EX_ORIGIN_RIGHT;
     }
-    if (g_rider.ready) {
-        return G_EX_ORIGIN_NONE;
-    }
-    return box.x0 >= g_rider.split ? G_EX_ORIGIN_RIGHT : G_EX_ORIGIN_LEFT;
+    return g_rider.ready ? G_EX_ORIGIN_NONE : G_EX_ORIGIN_LEFT;
 }
 
 struct Writer {
@@ -811,10 +815,20 @@ extern "C" void eb_rider_select_begin(uint8_t* rdram, uint32_t gdl) {
     }
     SCREEN_WIDTH = width;
     SCREEN_MIDDLE = width / 2;
-    // At 512x240: the bio's lines end at 270, the C buttons' start at 320 and the card at 378; the C buttons' lines
-    // and "Hold Z" end above 72, the card starts below 140.
+    // At 512x240 the bio's lines end at 270 and the C buttons start at 320, their lines and "Hold Z" ending above 72.
     g_rider.split = 296.0f * float(width) / 512.0f;
     g_rider.top = 80.0f * float(height) / 240.0f;
+    // The card (gGame.frames[8]) at the bottom right of the view, statsSlideX right of it: the bio's slide down, bioY,
+    // times 1.9 (shell_draw_screen's SCREEN_TYPE_RIDER_SELECT).
+    const uint32_t state = rd_w(EB_RIDER_SELECT_STATE) >> 24;
+    const int32_t anim = rd_h(EB_RIDER_SELECT_ANIM);
+    const int32_t bio_y = state == 1 ? (62 - anim) * 2 : state == 2 ? 124 : state == 3 ? anim * 2 : 0;
+    const uint32_t card = rd_w(EB_GAME_FRAMES) + 8 * 8;
+    const uint32_t card_size = rd_w(card);
+    const int32_t vx = int32_t(rd_w(EB_VIEW_RECTS)), vy = int32_t(rd_w(EB_VIEW_RECTS + 4));
+    const int32_t vw = int32_t(rd_w(EB_VIEW_RECTS + 8)), vh = int32_t(rd_w(EB_VIEW_RECTS + 12));
+    g_rider.card_x = float(bio_y * 190 / 100 + vx + vw - int32_t(card_size >> 24) * 8);
+    g_rider.card_y = float(vy + vh - int32_t((card_size >> 16) & 0xFF));
     g_rider.ready = (rd_w(EB_GAME_FLAGS) & EB_PLAYER_READY) != 0;
     g_rider_start = gdl;
     g_rider_open = true;
