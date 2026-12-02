@@ -332,11 +332,13 @@ before_vram = 0x8007DEC4
 text = "{ void eb_logo_end(uint8_t*, uint32_t); eb_logo_end(rdram, (uint32_t)ctx->r2); }"
 
 # Rider Select's stats card out to a wide window's sides (src/game/stats_card.cpp): just after shell_draw_screen
-# stores the second word of the scissor it sets for each player's view, the command's address still in $a2.
+# stores the second word of the scissor it sets for each player's view, the command's address still in $a2. With one
+# player that is where its pieces begin, which src/game/hud.cpp places at the wide picture's sides
+# (eb_rider_select_begin, and eb_rider_select_end below).
 [[patches.hook]]
 func = "shell_draw_screen"
 before_vram = 0x80085EC0
-text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); eb_stats_card_scissor(rdram, (uint32_t)ctx->r6); }"
+text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); void eb_rider_select_begin(uint8_t*, uint32_t); eb_stats_card_scissor(rdram, (uint32_t)ctx->r6); eb_rider_select_begin(rdram, (uint32_t)ctx->r6); }"
 
 # And at the scissor it sets again before font_render draws the players' text (the card's labels among it), one or
 # two players: at the store of its second word ($v1 into 4($a3)), which the hook makes first, so the call can rewrite
@@ -346,6 +348,22 @@ text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); eb_stats_card_scissor(
 func = "shell_draw_screen"
 before_vram = 0x80087684
 text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); MEM_W(0X4, ctx->r7) = ctx->r3; eb_stats_card_scissor(rdram, (uint32_t)ctx->r7); ctx->r3 = MEM_W(0X4, ctx->r7); }"
+
+# And at the whole screen's scissor it sets after its players' views, for the C buttons, which one player's
+# eb_rider_select_end places at the right side: at the store of its second word ($v0 into 4($t4)), made first as at
+# 0x80087684.
+[[patches.hook]]
+func = "shell_draw_screen"
+before_vram = 0x80087854
+text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); MEM_W(0X4, ctx->r12) = ctx->r2; eb_stats_card_scissor(rdram, (uint32_t)ctx->r12); ctx->r2 = MEM_W(0X4, ctx->r12); }"
+
+# Rider Select's end with one player (src/game/hud.cpp's eb_rider_select_end): just after the C buttons' font_render,
+# the list's end in $v0. Many screens' last font_render is this one; the call does nothing unless
+# eb_rider_select_begin began.
+[[patches.hook]]
+func = "shell_draw_screen"
+before_vram = 0x80087B00
+text = "{ void eb_rider_select_end(uint8_t*, uint32_t); eb_rider_select_end(rdram, (uint32_t)ctx->r2); }"
 
 # And after each of the card's bar segments, one player (src/game/stats_card.cpp): just after the render_draw_image
 # call that draws one, the list's end in $v0, its start still at 0x2D0($sp) (the call's $a3, stored there after), the

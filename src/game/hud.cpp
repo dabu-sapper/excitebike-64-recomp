@@ -38,6 +38,16 @@
 // is drawn again over the whole view and out to the window's sides by src/game/checkerboard.cpp, and as a piece
 // across the middle it held the HUD's pieces near it (the times, the minimap, the gauge) in the 4:3 frame.
 //
+// Rider Select draws over a race's scene too (shell_draw_screen's SCREEN_TYPE_RIDER_SELECT), and with one player, in a
+// window wider than 4:3, its pieces are placed so as well: the bio's panels and the name plate from the left side, the
+// stats card and the C buttons from the right, as rider_origin says, so each slides off its own side as Z opens and
+// closes the bio. us.toml hooks shell_draw_screen at the player's first scissor (eb_rider_select_begin) and after the
+// C buttons' font_render (eb_rider_select_end). Its text is queued as the player is drawn and drawn later a texture
+// page at a time, a line's glyphs among the others', so each rectangle is a piece of its own, placed by where it lies in
+// the game's layout, as the intro's are. Its scissors span the screen and src/game/stats_card.cpp makes them out to the
+// window's sides, so they pass as they are: a piece at a side never needs one widened here. At 4:3, or with Aspect
+// Ratio Original, it stays as the game draws it.
+//
 // The countdown (event_draw_countdown) is one texture rectangle centred on the view, READY, 3, 2, 1 and GO!, each
 // grown or shrunk a frame at a time: GO! grows from half its picture's size to 2.75 times it over its 15 frames, and
 // in its last it lay within a few pixels of every corner's piece, so for that frame the minimap, the place, the times
@@ -75,6 +85,9 @@ constexpr uint32_t EB_VIEW_RECTS = 0x800E2038;      // gViewRects: the first, on
 constexpr uint32_t EB_GAME_MODE = 0x800F075C;       // gGame.mode (gGame 0x800F0710, +0x4C): GAME_MODE_SEASON is 1
 constexpr uint32_t EB_INSET_VIEW = 0x800C2CC4;      // gInsetViewActive
 constexpr uint32_t EB_SPLIT_VERTICAL = 0x800C2CC8;  // gSplitVertical
+constexpr uint32_t EB_GAME_FLAGS = 0x800F0710;      // gGame.flags: GAME_FLAG_PLAYER_READY(0) is 0x400
+constexpr uint32_t EB_PLAYER_READY = 0x400;
+constexpr uint32_t EB_NUM_PLAYERS = 0x800F074C;     // gGame.numPlayers (+0x3C)
 
 // The screen's width and middle, set each frame, and the zones below in its pixels: Mario Golf's at 320 wide, scaled.
 int SCREEN_WIDTH = 512;
@@ -289,6 +302,8 @@ Box g_group_box[MAX_COMMANDS];
 
 uint32_t g_start;
 bool g_open = false;
+uint32_t g_rider_start;
+bool g_rider_open = false;
 uint32_t g_next_buffer = 0;
 
 // The track's intro (eb_intro_begin), placed by the game's layout of it rather than by what lies near what: its top bar,
@@ -324,6 +339,28 @@ uint32_t intro_origin(const Box& box, Cmd& cmd) {
         return G_EX_ORIGIN_LEFT;
     }
     return G_EX_ORIGIN_NONE;
+}
+
+// Rider Select's one player (eb_rider_select_begin), placed by the game's layout of it too. Left of `split` lie the bio's
+// panels, the name plate with its arrows and the rider's name, the bio's lines (the right-aligned ones end 270 pixels in,
+// at 512) and the trick's buttons: placed from the left side. Right of it lie the stats card with its labels and bars
+// (from 378 in, and further as it slides) and, above `top`, the C buttons with their lines and "Hold Z Button for rider
+// bio" (from 320 in): placed from the right side. Once the player is ready the game draws only the rider's name and
+// "Press the A Button to Continue", centred: those stay in the middle, and the C buttons go on at the right.
+struct RiderSelect {
+    bool on = false;
+    bool ready = false;
+    float split = 0, top = 0;
+} g_rider;
+
+uint32_t rider_origin(const Box& box) {
+    if (box.x0 >= g_rider.split && box.y1 <= g_rider.top) {
+        return G_EX_ORIGIN_RIGHT;
+    }
+    if (g_rider.ready) {
+        return G_EX_ORIGIN_NONE;
+    }
+    return box.x0 >= g_rider.split ? G_EX_ORIGIN_RIGHT : G_EX_ORIGIN_LEFT;
 }
 
 struct Writer {
@@ -481,14 +518,14 @@ void anchor(uint32_t start, uint32_t end) {
         if (box.empty()) {
             continue;
         }
-        // The intro draws only rectangles, each a piece of its own.
-        if (g_intro.on) {
+        // The intro and Rider Select draw only rectangles, each a piece of its own.
+        if (g_intro.on || g_rider.on) {
             if (model) {
                 return;
             }
             g_pieces[pieces] = Piece{};
             g_pieces[pieces].box = box;
-            g_pieces[pieces].origin = intro_origin(box, cmd);
+            g_pieces[pieces].origin = g_intro.on ? intro_origin(box, cmd) : rider_origin(box);
             cmd.piece = pieces++;
             continue;
         }
@@ -512,7 +549,7 @@ void anchor(uint32_t start, uint32_t end) {
     if (pieces == 0) {
         return;
     }
-    if (!g_intro.on) {
+    if (!g_intro.on && !g_rider.on) {
         // The game draws a line of text a glyph's texture at a time, not left to right: the finish's "Press START
         // to Continue" drew its i's and its e after the rest, and alone they were placed from the right side and
         // "Press" from the left. So pieces of rectangles that lie near each other under the same scissor, whatever
@@ -565,8 +602,13 @@ void anchor(uint32_t start, uint32_t end) {
     GfxCommand c[2];
     gEXEnable(c);
     out.put(c, 1);
-    gEXPushScissor(c);
-    out.put(c, 1);
+    // Rider Select's scissors pass as the game set them, out to the window's sides where they span the screen
+    // (src/game/stats_card.cpp): what lies under them is placed from the sides, and the card slides on to the window's.
+    const bool own_scissors = !g_rider.on;
+    if (own_scissors) {
+        gEXPushScissor(c);
+        out.put(c, 1);
+    }
 
     // The game's scissor as it last set it, and whether the one in effect is it widened (for a piece at a side).
     uint32_t sc_mode = G_SC_NON_INTERLACE;
@@ -574,6 +616,9 @@ void anchor(uint32_t start, uint32_t end) {
     int sc_ulx = 0, sc_uly = 0, sc_lrx = SCREEN_WIDTH - 1, sc_lry = int(rd_w(EB_SCREEN_HEIGHT)) - 1;
     bool sc_wide = false;
     auto set_scissor = [&]() {
+        if (!own_scissors) {
+            return;
+        }
         if (sc_wide) {
             scissor(out, sc_mode, sc_ulx, sc_uly, sc_lrx, sc_lry);
         }
@@ -609,7 +654,7 @@ void anchor(uint32_t start, uint32_t end) {
         }
         if (cmd.piece >= 0) {
             const Piece& piece = g_pieces[cmd.piece];
-            if ((piece.origin != G_EX_ORIGIN_NONE) != sc_wide) {
+            if (own_scissors && (piece.origin != G_EX_ORIGIN_NONE) != sc_wide) {
                 sc_wide = !sc_wide;
                 set_scissor();
             }
@@ -623,7 +668,7 @@ void anchor(uint32_t start, uint32_t end) {
             }
         }
         uint32_t op = cmd.w0 >> 24;
-        if (op == G_SETSCISSOR) {
+        if (op == G_SETSCISSOR && own_scissors) {
             sc_mode = (cmd.w1 >> 24) & 0x3;
             sc_ulx = ((cmd.w0 >> 12) & 0xFFF) / 4;
             sc_uly = (cmd.w0 & 0xFFF) / 4;
@@ -657,7 +702,7 @@ void anchor(uint32_t start, uint32_t end) {
             i += 2;
             continue;
         }
-        if (op == G_TEXRECT && !sc_wide && i + 2 < count) {
+        if (op == G_TEXRECT && own_scissors && !sc_wide && i + 2 < count) {
             spanning_rect_from_left(cmd, g_cmds[i + 1], g_cmds[i + 2], sc_ulx, sc_lrx);
         }
         out.put(cmd.w0, cmd.w1);
@@ -668,10 +713,12 @@ void anchor(uint32_t start, uint32_t end) {
     if (vp_origin != G_EX_ORIGIN_NONE) {
         viewport_align(out, G_EX_ORIGIN_NONE, viewport_w1);
     }
-    gEXPopScissor(c);
-    out.put(c, 1);
-    if (last_scissor != nullptr) {
-        out.put(last_scissor->w0, last_scissor->w1);
+    if (own_scissors) {
+        gEXPopScissor(c);
+        out.put(c, 1);
+        if (last_scissor != nullptr) {
+            out.put(last_scissor->w0, last_scissor->w1);
+        }
     }
     out.put((uint32_t(G_DL) << 24) | (G_DL_NOPUSH << 16), end & 0x1FFFFFFF);
     if (!out.ok) {
@@ -750,4 +797,37 @@ extern "C" void eb_intro_end(uint8_t* rdram, uint32_t gdl) {
     g_intro.on = true;
     anchor(g_start, gdl);
     g_intro.on = false;
+}
+
+// Rider Select's one player, in a window wider than 4:3: in shell_draw_screen, just after it sets the scissor of the
+// player's view (its command at `gdl`, $a2 there, which src/game/stats_card.cpp's eb_stats_card_scissor has made a call
+// of one out to the window's sides), before anything of the player's is drawn.
+extern "C" void eb_rider_select_begin(uint8_t* rdram, uint32_t gdl) {
+    g_rdram = rdram;
+    g_rider.on = false;
+    const int width = int(rd_w(EB_SCREEN_WIDTH)), height = int(rd_w(EB_SCREEN_HEIGHT));
+    if (rd_w(EB_NUM_PLAYERS) != 1 || eb::window_wide() <= 1.0f || (width != 512 && width != 640) || height <= 0) {
+        return;
+    }
+    SCREEN_WIDTH = width;
+    SCREEN_MIDDLE = width / 2;
+    // At 512x240: the bio's lines end at 270, the C buttons' start at 320 and the card at 378; the C buttons' lines
+    // and "Hold Z" end above 72, the card starts below 140.
+    g_rider.split = 296.0f * float(width) / 512.0f;
+    g_rider.top = 80.0f * float(height) / 240.0f;
+    g_rider.ready = (rd_w(EB_GAME_FLAGS) & EB_PLAYER_READY) != 0;
+    g_rider_start = gdl;
+    g_rider_open = true;
+}
+
+// After the C buttons' font_render, with the gdl it returned ($v0 there). Other screens go on through here too.
+extern "C" void eb_rider_select_end(uint8_t* rdram, uint32_t gdl) {
+    if (!g_rider_open) {
+        return;
+    }
+    g_rider_open = false;
+    g_rdram = rdram;
+    g_rider.on = true;
+    anchor(g_rider_start, gdl);
+    g_rider.on = false;
 }
