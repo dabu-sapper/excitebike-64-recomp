@@ -252,14 +252,6 @@ func = "tube_cull_sections"
 before_vram = 0x8002692C
 text = "{ float eb_cull_scale(uint8_t*); MEM_W(0, (gpr)(int32_t)0x800C9F8C) = (int32_t)((float)MEM_W(0, (gpr)(int32_t)0x800C9F8C) * eb_cull_scale(rdram)); }"
 
-# Excite 3D's side view, which tube_cull_sections culls to a strip of sections round the rider's instead: in
-# tube_update_view, once tube_cull_sections returns and before the sections' bits are copied to their objects,
-# eb_excite3d_cull adds the sections within the widened view's sides (the view in $s0).
-[[patches.hook]]
-func = "tube_update_view"
-before_vram = 0x80024EF8
-text = "{ void eb_excite3d_cull(uint8_t*, int32_t); eb_excite3d_cull(rdram, (int32_t)ctx->r16); }"
-
 # The track editor out to the window's edges (src/game/editor.cpp): at edit_draw's entry, with pgdl ($a2), and before it
 # returns, after its last store of gdl ($fp) to *pgdl.
 [[patches.hook]]
@@ -286,8 +278,8 @@ before_vram = 0x80006D58
 text = "{ void eb_hud_end(uint8_t*, uint32_t); eb_hud_end(rdram, (uint32_t)ctx->r30); }"
 
 # The race's sky across the whole window (src/game/sky.cpp): before render_draw_race's call to sky_draw (its list in
-# $a0; the store in its delay slot is to the command before), at sky_draw_strip's entry (the view in $a1, the list in
-# $a3), and after the call, the list's end in $v0; and the same around its call to render_clear_viewports (its list in
+# $a0; the store in its delay slot is to the command before), at sky_draw_strip's entry (the image's row in $a0, the view
+# in $a1, the list in $a3), and after the call, the list's end in $v0; and the same around its call to render_clear_viewports (its list in
 # $fp, which the delay slot copies to $a0).
 [[patches.hook]]
 func = "render_draw_race"
@@ -297,7 +289,7 @@ text = "{ void eb_sky_begin(uint8_t*, uint32_t, int32_t); eb_sky_begin(rdram, (u
 [[patches.hook]]
 func = "sky_draw_strip"
 before_vram = 0x80034090
-text = "{ void eb_sky_strip(uint8_t*, int32_t, uint32_t); eb_sky_strip(rdram, (int32_t)ctx->r5, (uint32_t)ctx->r7); }"
+text = "{ void eb_sky_strip(uint8_t*, int32_t, int32_t, uint32_t); eb_sky_strip(rdram, (int32_t)ctx->r4, (int32_t)ctx->r5, (uint32_t)ctx->r7); }"
 
 [[patches.hook]]
 func = "render_draw_race"
@@ -345,6 +337,23 @@ text = "{ void eb_logo_end(uint8_t*, uint32_t); eb_logo_end(rdram, (uint32_t)ctx
 func = "shell_draw_screen"
 before_vram = 0x80085EC0
 text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); eb_stats_card_scissor(rdram, (uint32_t)ctx->r6); }"
+
+# And at the scissor it sets again before font_render draws the players' text (the card's labels among it), one or
+# two players: at the store of its second word ($v1 into 4($a3)), which the hook makes first, so the call can rewrite
+# the command; $v1 then holds the word the call left, which the store writes again. Not after the store: 0x80087688 is
+# the label three and four players branch to, $a3 something else there.
+[[patches.hook]]
+func = "shell_draw_screen"
+before_vram = 0x80087684
+text = "{ void eb_stats_card_scissor(uint8_t*, uint32_t); MEM_W(0X4, ctx->r7) = ctx->r3; eb_stats_card_scissor(rdram, (uint32_t)ctx->r7); ctx->r3 = MEM_W(0X4, ctx->r7); }"
+
+# And after each of the card's bar segments, one player (src/game/stats_card.cpp): just after the render_draw_image
+# call that draws one, the list's end in $v0, its start still at 0x2D0($sp) (the call's $a3, stored there after), the
+# bar in $fp and the segment, one past it, in $s0.
+[[patches.hook]]
+func = "shell_draw_screen"
+before_vram = 0x80086E40
+text = "{ void eb_stats_card_bar(uint8_t*, uint32_t, uint32_t, uint32_t); eb_stats_card_bar(rdram, (uint32_t)MEM_W(0X2D0, ctx->r29), (uint32_t)ctx->r2, (uint32_t)(ctx->r30 * 10 + ctx->r16 - 1)); }"
 
 # The boot's logos and notices kept at 4:3 (src/game/splash.cpp): on both sides of the render_draw_image call that
 # draws the screen's background in shell_draw, the list in $a3 and the screen in $s7 before it, the list's end in $v0

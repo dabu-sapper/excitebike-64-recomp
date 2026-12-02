@@ -12,6 +12,12 @@
 // sky's backdrop behind, and that cut moving towards the camera, not a section appearing, is the scenery popping in
 // over a crest. The game's fog is about three quarters thick there.
 //
+// Excite 3D's side view culls to a strip of sections round the player's, and eb_excite3d_cull
+// (src/game/widescreen.cpp), called here after tube_cull_sections, adds those a wide view's sides see. It is called
+// from here because this file replaces tube_update_view, so a us.toml hook inside the game's own (where it was first)
+// never runs: from v0.1.20, when both came in, to v0.1.30 the side view was the console's strip at every width
+// (tools/ci/check_repo.py now fails a hook on a function a patch replaces).
+//
 // With Far, tube_update_view (copied here as it is but for the calls) moves the far clip to FAR_CLIP (22135, 354 m),
 // and adds after the game's cull every other section ahead of the camera, before the far clip and within the view by
 // the game's own test (sCullSlope, which src/game/widescreen.cpp's hook in tube_cull_sections has widened with the
@@ -20,12 +26,15 @@
 // The objects and water on them follow their section as the game's do.
 //
 // The fog's positions (sTubeFogNear and sTubeFogFar) are depths as the projection gives them: a point D ahead is at
-// 1000 f/(f-50) (1 - 50/D) for a far clip f and the near one at 50, 1000 at the far clip. So after the cull, which
-// reads them at the game's scale, Far scales them by (f'/(f'-50)) / (8000/7950) to keep the fog at the same distances.
-// At FAR_CLIP that takes 4.00 off a position near 1000 (997 and 1001 at Canyon Chasm's crest), so the rounding
-// moves it by almost nothing; the far viewport's projection, 2 units further out (render_draw_race), puts its fog
-// 0.16 nearer. The fog is whole by about 9500 (152 m), so what was cut off at 8000 fades into it as everything nearer
-// does.
+// 1000 f/(f-50) (1 - 50/D) for a far clip f and the near one at 50, 1000 at the far clip, and the fog is linear in
+// them. On Canyon Chasm and four more (997 and 1001) it starts 87 m ahead, is three quarters thick at the console's
+// clip and whole by 152 m. Kept at those distances out to FAR_CLIP, everything from 152 m to 354 m would be drawn in
+// the fog's flat colour, whose silhouettes (cliff tops, the far side of the canyon, a crest's track) stand out against
+// the sky's painted backdrop behind them as flat shapes floating in the haze. So after the cull, which reads them at
+// the game's scale, Far keeps the fog starting where the console's does, and thins it so that at FAR_CLIP it is as
+// thick as the console's at its clip, but never more than FAR_FOG (three quarters): what was cut off at 128 m goes on
+// fading into the haze, textured, to 354 m. Fog that starts at or past the console's clip (none the game draws) and
+// fog with its far end not past its start are left as the game gives them.
 //
 // The models' matrices come from a pool of TUBE_MTX_POOL (300) a frame, which every view shares, and getmtx draws
 // nothing once it runs out, the near pass last. So the sections added are the nearest first, and only while the view's
@@ -43,6 +52,8 @@ void tube_cull_sections(TrackModelList *sections, s32 view);
 
 // Whether the General tab's Draw Distance is Far (src/game/draw_distance.cpp).
 s32 eb_draw_far(void);
+// Excite 3D's side view: marks visible as well the sections the wide view's sides see (src/game/widescreen.cpp).
+void eb_excite3d_cull(s32 view);
 
 #define gFarClip (*(s32 *)0x800C2D30)
 #define gNumViews (*(s32 *)0x800C2ED4)
@@ -69,6 +80,8 @@ s32 eb_draw_far(void);
 #define FAR_CLIP 22135
 #define CONSOLE_FAR_CLIP 8000
 #define NEAR_CLIP 50
+// The most the fog is at FAR_CLIP with Far (above).
+#define FAR_FOG 0.75f
 
 // The sections this file can count; a track with more is left as the game has it.
 #define MAX_SECTIONS 1024
@@ -217,28 +230,47 @@ static void add_far_sections(TrackModelList *sections, s32 view) {
     }
 }
 
-// A fog position at FAR_CLIP for the game's at CONSOLE_FAR_CLIP, at the same distance (above).
-static s32 far_fog(s32 position) {
-    const f32 scale = ((f32)FAR_CLIP / (FAR_CLIP - NEAR_CLIP)) /
-                      ((f32)CONSOLE_FAR_CLIP / (CONSOLE_FAR_CLIP - NEAR_CLIP));
-    f32 scaled = position * scale;
-    return (s32)(scaled < 0.0f ? scaled - 0.5f : scaled + 0.5f);
+// A fog position at far clip f for a point D ahead, and the distance at position p (above).
+static f32 fog_position(f32 d, f32 f) {
+    return 1000.0f * f / (f - NEAR_CLIP) * (1.0f - NEAR_CLIP / d);
+}
+static f32 fog_distance(f32 p, f32 f) {
+    return NEAR_CLIP / (1.0f - p * (f - NEAR_CLIP) / (1000.0f * f));
 }
 
-/* Culls the sections for a view (with Far, moving the far clip, adding sections and moving the fog to match, above),
-   then gives each object and water model the view bits of its section (whose index is in the high half of its
-   mask). */
+// Moves the game's fog for a view to FAR_CLIP: starting at the same distance, as thick at FAR_CLIP as the game's at its
+// clip, up to FAR_FOG (above).
+static void far_fog(s32 view) {
+    s32 fogNear = sTubeFogNear[view];
+    s32 fogFar = sTubeFogFar[view];
+    f32 atClip, start;
+
+    if (fogNear >= 1000 || fogFar <= fogNear) {
+        return;
+    }
+    atClip = (1000.0f - fogNear) / (f32)(fogFar - fogNear);
+    if (atClip > FAR_FOG) {
+        atClip = FAR_FOG;
+    }
+    start = fog_position(fog_distance((f32)fogNear, CONSOLE_FAR_CLIP), FAR_CLIP);
+    sTubeFogNear[view] = (s32)(start + 0.5f);
+    sTubeFogFar[view] = (s32)(start + (1000.0f - start) / atClip + 0.5f);
+}
+
+/* Culls the sections for a view (in Excite 3D's side view, out to a wide view's sides; with Far, moving the far clip,
+   adding sections and moving the fog to match, above), then gives each object and water model the view bits of its
+   section (whose index is in the high half of its mask). */
 RECOMP_PATCH void tube_update_view(s32 view) {
     u32 i;
     TrackModel *model;
 
     tube_calc_fog_range(view, &sTubeFogNear[view], &sTubeFogFar[view]);
     tube_cull_sections(gTrackSections, view);
+    eb_excite3d_cull(view);
     if (eb_draw_far()) {
         gFarClip = FAR_CLIP;
         add_far_sections(gTrackSections, view);
-        sTubeFogNear[view] = far_fog(sTubeFogNear[view]);
-        sTubeFogFar[view] = far_fog(sTubeFogFar[view]);
+        far_fog(view);
     } else {
         gFarClip = CONSOLE_FAR_CLIP;
     }
