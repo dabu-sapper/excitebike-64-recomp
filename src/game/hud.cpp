@@ -361,7 +361,7 @@ struct RiderSelect {
 
 uint32_t rider_origin(const Box& box) {
     if ((box.x0 >= g_rider.split && box.y1 <= g_rider.top) ||
-        (box.x0 >= g_rider.card_x - 1.0f && box.y0 >= g_rider.card_y - 1.0f)) {
+        (!g_rider.ready && box.x0 >= g_rider.card_x - 1.0f && box.y0 >= g_rider.card_y - 1.0f)) {
         return G_EX_ORIGIN_RIGHT;
     }
     return g_rider.ready ? G_EX_ORIGIN_NONE : G_EX_ORIGIN_LEFT;
