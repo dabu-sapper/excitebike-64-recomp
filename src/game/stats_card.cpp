@@ -16,8 +16,9 @@
 // a second scissor it sets just before, over its players' views together (the whole screen with one player or two):
 // us.toml hooks that one too, so the labels slide on with their card. Left at 4:3, it cut them mid-letter at the 4:3
 // picture's side while the card's frame and bars went on past it. The game sets the whole screen's scissor again after
-// its players (for the C buttons), and RT64_SCISSOR_INSIDE_FRAMEBUFFER (CMakeLists.txt) keeps a scissor past the
-// framebuffer's sides from stretching what is drawn under it.
+// its players, for the C buttons, which with one player src/game/hud.cpp places at the right side with the card (and
+// the bio and name plate at the left): us.toml hooks that one too. RT64_SCISSOR_INSIDE_FRAMEBUFFER (CMakeLists.txt)
+// keeps a scissor past the framebuffer's sides from stretching what is drawn under it.
 //
 // The card's four bars are ten segments each, all forty one texture (frames[6]) drawn as a texrect of one size, the
 // filled ones in the rating's colour and the rest in dark grey by the primitive colour, which isn't part of a
